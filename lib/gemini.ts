@@ -60,7 +60,9 @@ export async function embedBatch(texts: string[]): Promise<number[][]> {
   if (texts.length === 0) return [];
   const response = await getClient().models.embedContent({
     model: EMBEDDING_MODEL,
-    contents: texts,
+    // Each string must be its own Content; a plain string[] is treated by the
+    // API as multiple parts of ONE content and returns a single embedding.
+    contents: texts.map((text) => ({ parts: [{ text }] })),
   });
   const embeddings = response.embeddings ?? [];
   if (embeddings.length !== texts.length) {
