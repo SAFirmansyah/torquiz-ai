@@ -1,0 +1,89 @@
+Grounded Personal Tutor - Sample Study Material
+
+Chapter 1: Tokens and Embeddings
+
+A language model does not read text the way a person does. Before anything
+else, the input is broken into tokens, which are short pieces of words,
+punctuation, or whole common words. A rough rule of thumb is that one token is
+about four characters of English text. The model then maps every token to a
+numeric vector, a long list of numbers that represents its meaning in context.
+
+An embedding is a vector that represents the meaning of a whole piece of text,
+not just one token. Texts with similar meaning end up close together in the
+embedding space, even when they share few words. This property is what makes
+semantic search possible: a question can be embedded and compared against
+embedded document chunks using cosine similarity, and the chunks whose vectors
+point in a similar direction are likely to be relevant.
+
+Cosine similarity measures the angle between two vectors and ignores their
+length. A score near 1 means the vectors point in almost the same direction,
+near 0 means they are unrelated, and negative values mean they point in
+opposite directions. Because it ignores length, cosine similarity is a natural
+choice when comparing text embeddings of different sizes.
+
+Chapter 2: Attention and Generation
+
+The central mechanism of a transformer is attention. For each token, the model
+builds a query vector, and compares it with a key vector for every other token.
+The comparisons become weights, and the weighted sum of value vectors becomes
+the new representation of the token. This lets a word gather information from
+the words that matter to it, no matter how far apart they are in the text.
+
+Generation happens one token at a time. Given the tokens so far, the model
+produces a probability for every token in its vocabulary, samples one, appends
+it to the input, and repeats. Temperature controls how sharp that sampling
+distribution is: a low temperature makes the model pick the most likely token
+more often, while a high temperature spreads probability across less likely
+options and produces more varied, sometimes less reliable text.
+
+Because each generated token is conditioned on the previous ones, a model can
+produce fluent text that is still factually wrong. This is why grounding
+matters. Grounding means giving the model the source text in the prompt and
+instructing it to answer only from that text. The model can still drift, so a
+reliable system also checks that any citation it returns actually appears in
+the source.
+
+Chapter 3: Retrieval-Augmented Generation
+
+Retrieval-augmented generation, or RAG, connects a model to a collection of
+documents. The documents are split into chunks, each chunk is embedded, and the
+vectors are stored. When a user asks something, the question is embedded too,
+and the most similar chunks are retrieved. Only those chunks, together with the
+question, are placed in the prompt. The model is asked to answer from the
+retrieved context rather than from its own memory.
+
+Chunking is a design decision with real consequences. Chunks that are too small
+lose the surrounding context needed to understand a sentence, while chunks that
+are too large dilute the embedding and waste prompt space. A common target is a
+few hundred tokens per chunk, with overlap or natural paragraph boundaries to
+avoid cutting ideas in half. Keeping metadata such as the page number or
+section title alongside each chunk makes it possible to cite the original
+location later.
+
+RAG also gives a system a way to refuse. If no retrieved chunk is similar
+enough to the question, the system can skip generation entirely and say that
+the material does not cover the question. This is more honest than letting the
+model answer from general knowledge, and it turns a similarity threshold into a
+safety boundary rather than a cosmetic filter.
+
+Chapter 4: Marking and Feedback
+
+A tutor is not only a generator; it is also an evaluator. When a learner
+answers a question, a marking prompt can compare the answer against the same
+source chunks that produced the question. The model assigns a score, lists
+what the learner got right, lists what was missing, and quotes the sentence
+that supports the judgement. Restricting the marker to the source chunks keeps
+the feedback consistent with the material the learner actually studied.
+
+Structured output makes the result usable by software. Asking for JSON with
+fixed fields means the application can render a score, a citation, and
+suggestions without parsing prose. Models occasionally wrap JSON in markdown
+fences or add commentary, so a robust system extracts the JSON object, checks
+every field, and retries once when validation fails. If the second attempt also
+fails, it shows the score without a citation instead of inventing one.
+
+Weak-topic tracking closes the loop. Every attempt updates a tally for its
+topic, and a topic becomes weak when the learner struggles with it: a majority
+of attempts are wrong or partial, or the two most recent attempts were both
+wrong. The tutor can then generate new questions only on weak topics, turning
+the learner's mistakes into a focused practice plan.
