@@ -242,7 +242,11 @@ export async function POST(request: Request): Promise<Response> {
       finalRight = outcome.result.right;
       finalMissing = outcome.result.missing;
       citation = outcome.result.citation;
-      marked = true;
+      // FR3.5: an omitted citation is retried once; a second omission is
+      // accepted and shown without a citation rather than being fabricated.
+      marked =
+        outcome.result.citation !== null ||
+        attempt === MAX_MARKING_ATTEMPTS - 1;
     } else {
       if (outcome.score !== null) finalScore = outcome.score;
       if (outcome.right) finalRight = outcome.right;
