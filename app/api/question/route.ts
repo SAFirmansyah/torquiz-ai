@@ -1,5 +1,5 @@
 import { generate, isRateLimitError } from "@/lib/gemini";
-import { questionGenerationPrompt, type SourceChunk } from "@/lib/prompts/tutor";
+import { questionGenerationPrompt, type SourceChunk, type QuestionStyle } from "@/lib/prompts/tutor";
 import {
   getOrCreateSession,
   getSessionId,
@@ -100,6 +100,13 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  const priorQuestionsForTopic = Object.values(session.questions)
+    .filter((q) => q.topicId === topic!.id)
+    .map((q) => q.text);
+
+  const STYLES: QuestionStyle[] = ["why", "what-if", "explain", "spot-mistake"];
+  const style = STYLES[priorQuestionsForTopic.length % STYLES.length];
+
   let questionText: string;
   try {
     questionText = (
@@ -107,8 +114,11 @@ export async function POST(request: Request): Promise<Response> {
         questionGenerationPrompt({
           language: session.language,
           topicName: topic.name,
-          chunks: sourceChunks,
+          chunks: sourceChunks, 
+          style,
+          previousQuestions: priorQuestionsForTopic.slice(-5),
         }),
+        { temperature: 0.9 },
       )
     ).trim();
   } catch (error) {
