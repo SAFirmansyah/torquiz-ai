@@ -2,7 +2,10 @@ import { GoogleGenAI } from "@google/genai";
 
 // Keep model names in one place: swapping models during testing is a one-line
 // change. Both generation models share the same free-tier quota.
+// TODO(user): confirm the generation model for the demo. Alternatives:
+// "gemini-3.1-flash-lite" (cheaper/faster), "gemini-3.8-flash" (higher quality).
 export const GENERATION_MODEL = "gemini-3.5-flash-lite";
+// TODO(user): confirm the embedding model is available on your Gemini account.
 export const EMBEDDING_MODEL = "gemini-embedding-2";
 
 let client: GoogleGenAI | null = null;
