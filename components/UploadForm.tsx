@@ -15,6 +15,9 @@ interface UploadFormProps {
 
 type UploadMode = "file" | "text";
 
+// TODO(user): keep in sync with Vercel's serverless request-body limit.
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+
 // Hint list only; the server decides what it can actually read.
 const ACCEPTED_FILE_TYPES =
   ".pdf,.doc,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.rtf,.log,.yaml,.yml,.tex,.srt,.vtt,application/pdf,text/*,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -37,6 +40,10 @@ export default function UploadForm({
 
   function acceptFile(candidate: File | undefined): void {
     if (!candidate) return;
+    if (candidate.size > MAX_UPLOAD_BYTES) {
+      setError(copy.fileTooLarge);
+      return;
+    }
     setError(null);
     setFile(candidate);
   }

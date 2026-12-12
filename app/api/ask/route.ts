@@ -83,7 +83,7 @@ function parseAnswer(raw: string, retrieved: Chunk[]): ParsedAnswer | null {
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);
-  const session = getOrCreateSession(sessionId);
+  const session = await getOrCreateSession(sessionId);
 
   const respond = (body: unknown, status = 200): Response =>
     withSessionCookie(Response.json(body, { status }), sessionId, request);
@@ -103,10 +103,9 @@ export async function POST(request: Request): Promise<Response> {
     return fail("bad_request", "Request body must be valid JSON.", 400);
   }
 
-  if (isLanguage(body.language)) {
-    session.language = body.language;
-  }
-  const language = session.language;
+  // Read-only route: use the requested language for this answer without
+  // mutating (and re-saving) the session.
+  const language = isLanguage(body.language) ? body.language : session.language;
 
   const questionText =
     typeof body.questionText === "string" ? body.questionText.trim() : "";

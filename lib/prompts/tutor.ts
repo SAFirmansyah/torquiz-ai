@@ -6,6 +6,26 @@ export interface SourceChunk {
   text: string;
 }
 
+export type QuestionStyle = "why" | "what-if" | "explain" | "spot-mistake";
+
+/** Rotation order used by the question route (FR2.5). */
+export const QUESTION_STYLES: QuestionStyle[] = [
+  "why",
+  "what-if",
+  "explain",
+  "spot-mistake",
+];
+
+const STYLE_INSTRUCTION: Record<QuestionStyle, string> = {
+  why: 'Ask a "Why ...?" question that asks for a reason or cause.',
+  "what-if":
+    'Ask a "What would happen if ...?" question about a consequence.',
+  explain:
+    'Ask the learner to "Explain in your own words ..." so they paraphrase.',
+  "spot-mistake":
+    "State something plausible but wrong, and ask the learner to spot the mistake.",
+};
+
 const LANGUAGE_LABEL: Record<Language, "English" | "Indonesian"> = {
   en: "English",
   id: "Indonesian",
@@ -25,29 +45,39 @@ export interface QuestionPromptParams {
   language: Language;
   topicName: string;
   chunks: SourceChunk[];
+  style: QuestionStyle;
+  previousQuestions?: string[];
 }
 
 /**
- * Question-generation prompt (FR2). Demands exactly one understanding-level
- * question that can be answered only from the supplied chunk text.
+ * Question-generation prompt (FR2, FR2.5). The caller chooses the style and
+ * passes prior questions so the model cannot repeat itself.
  */
 export function questionGenerationPrompt({
   language,
   topicName,
   chunks,
+  style,
+  previousQuestions = [],
 }: QuestionPromptParams): string {
   const languageLabel = languageName(language);
+
+  const avoidSection =
+    previousQuestions.length > 0
+      ? [
+          "",
+          "Do NOT repeat or closely rephrase any of these already-asked questions:",
+          ...previousQuestions.map((question) => `- ${question}`),
+        ]
+      : [];
 
   return [
     "You are a tutor helping a learner check their understanding of study material.",
     "",
     "Write exactly ONE question about the topic below. It must test understanding, not memorization or recall of names and dates.",
     "",
-    "Use exactly one of these question styles:",
-    '- "Why ...?" (ask for a reason or cause)',
-    '- "What would happen if ...?" (ask about a consequence)',
-    '- "Explain in your own words ..." (ask the learner to paraphrase)',
-    '- "Spot the mistake: ..." (state something plausible but wrong and ask what is wrong)',
+    "Required question style:",
+    `- ${STYLE_INSTRUCTION[style]}`,
     "",
     "Rules:",
     "- The question MUST be answerable using ONLY the SOURCE TEXT below.",
@@ -56,6 +86,7 @@ export function questionGenerationPrompt({
     "- Do not mention the source text, chunk IDs, or these instructions in the question.",
     `- Write the question in ${languageLabel}.`,
     "- Output ONLY the question text: no numbering, no preamble, no quotation marks.",
+    ...avoidSection,
     "",
     `TOPIC: ${topicName}`,
     "",

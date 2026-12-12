@@ -2,6 +2,16 @@
 
 Restructured from the single-track version so 2–3 AI coding agents can work simultaneously with minimal file collisions. Derived from `requirements.md` (FR/NFR numbers) and `design-doc.md` (file paths, architecture).
 
+> **Update**: Stage 0 now includes Upstash Redis setup (replacing the in-memory `Map` plan) and deployment moves to Vercel (replacing Render, which kept requiring card verification even on its free plan). See design-doc.md section 2 for the full rationale and the async `sessionStore.ts` interface shape every route must follow.
+
+## Status note (current progress, for whoever picks this up)
+
+- Gemini API key: created, sanity-tested (generation on `gemini-3.1-flash-lite` and embeddings on `gemini-embedding-2` both confirmed working on the free tier, no billing required).
+- Groq API key: created; client initializes correctly; not yet tested against real audio.
+- Upstash Redis: account created, database created, REST credentials confirmed working (`set`/`get` sanity test passed) — no card required.
+- Repo: Next.js scaffold done, flattened so the app root is the git repo root, pushed to GitHub.
+- A first pass of `/app/api/question/route.ts` and `/lib/prompts/tutor.ts` already exists from early exploratory work, including the FR2.5 style-rotation/exclusion-list fix for the repeated-question bug — whoever owns Track B should treat this as a working starting point to verify and build on, not a blank slate, but should confirm it matches the frozen Stage 0 contract below (especially the async session save-back pattern, which predates this update and needs to be retrofitted in).
+
 ## Coordination approach (read before assigning agents)
 
 - **Stage 0 is sequential and blocking** — one agent (or you) builds it alone first. Everything else depends on these shared contracts being stable before parallel work starts.
@@ -9,52 +19,60 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - **Use one git branch per track** (`git worktree add ../torquiz-track-a track-a`, etc., or just separate branches if agents run sequentially-ish) — even with clean file ownership, running agents directly on the same working directory risks uncommitted-work collisions if two agents touch the repo state (installs, lockfile changes) at once. Merge each track's branch back into `main` as it completes a phase, not all at the end.
 - **`package.json`/`package-lock.json` are a shared-risk file** — if two tracks both run `npm install <something>`, whoever merges second will get a lockfile conflict. Front-load all known dependencies in Stage 0 (see below) so mid-build installs are rare; if a track needs a new package, call it out when merging rather than silently resolving the conflict.
 - **One integration checkpoint phase at the end** (Phase 6 below) is also sequential — this is where the three tracks' work actually gets wired together and the judge tests run for real, so don't treat any track as "done" until that passes.
+- **New shared rule from the Redis migration**: every route that mutates session state must `await saveSession(session)` before returning a response — a Redis-backed session isn't a live object reference the way the old in-memory Map was. Each track is responsible for this in its own routes; call it out explicitly in any code review/merge.
 
 ## Stage 0 — Shared foundation (single owner, blocking, do this first)
 
+- [x] Gemini API key created and sanity-tested (generation + embeddings, free tier confirmed)
+- [x] Groq API key created
+- [x] Upstash Redis account + database created, REST credentials sanity-tested
 - [ ] `/types/index.ts` — full `Session`, `Chunk`, `Topic`, `Question`, `Attempt` types (requirements.md section 3). Treat as frozen after this stage — later additive changes only, and only by one person, to avoid merge churn across tracks.
-- [ ] `/lib/sessionStore.ts` — `Map<sessionId, Session>` + get-or-create-session helper. Also frozen after Stage 0.
-- [ ] `/lib/gemini.ts` — Gemini client wrapper: exported `GENERATION_MODEL` constant (`gemini-3.1-flash-lite`), a `generate()` helper, and a batching `embedBatch()` helper (NFR3 — never one embedding call per chunk).
+- [ ] `/lib/redis.ts` — Upstash client wrapper (`new Redis({ url, token })` from env vars) — new file, mirrors `gemini.ts`/`groq.ts` in scope.
+- [ ] `/lib/sessionStore.ts` — **rewrite to the async Redis-backed interface** (design-doc.md section 2): `getSessionId(request)`, `async getOrCreateSession(sessionId)`, `async saveSession(session)` with a TTL (e.g. 24h, refreshed on save), `withSessionCookie(...)` unchanged. If an in-memory-Map version already exists in the repo from earlier work, this replaces it — not an additive change. Treat as frozen after Stage 0, same as types.
+- [ ] `/lib/gemini.ts` — Gemini client wrapper: exported `GENERATION_MODEL` constant (`gemini-3.1-flash-lite`), a `generate()` helper accepting an options object (including `temperature`), and a batching `embedBatch()` helper (NFR3 — never one embedding call per chunk). *(Already exists from earlier work — verify it matches this spec rather than rebuilding.)*
 - [ ] `/lib/groq.ts` — Groq Whisper client wrapper (just the client setup + a `transcribe()` function signature; the actual recording UI comes later in Track C).
-- [ ] Install all known dependencies up front: `@google/genai`, `groq-sdk`, PDF parsing lib (e.g. `pdf-parse`/`unpdf`), and anything Track C knows it'll need for audio recording in the browser — commit the resulting `package-lock.json` once, cleanly, before tracks fork.
+- [ ] Install all known dependencies up front: `@google/genai`, `groq-sdk`, `@upstash/redis`, PDF parsing lib (e.g. `pdf-parse`/`unpdf`), a DOCX/DOC parsing lib (for the expanded document-type support in FR1.1), and anything Track C knows it'll need for audio recording in the browser — commit the resulting `package-lock.json` once, cleanly, before tracks fork.
 - [ ] Write a one-page **API contract** (can live at the top of this file or as its own `api-contract.md`) listing each endpoint's exact request/response JSON shape, copied from design-doc.md section 4 — this is what lets Track C build UI against routes that don't exist yet.
 - [ ] Commit and merge to `main` before starting the tracks below.
 
 ## Track A — Ingestion & Retrieval
-**Owns**: `/lib/pdf.ts`, `/lib/chunking.ts`, `/lib/retrieval.ts`, `/lib/prompts/ingestion.ts`, `/lib/prompts/ask.ts`, `/app/api/material/route.ts`, `/app/api/ask/route.ts`.
-**Reads but never edits**: `/types`, `/lib/sessionStore.ts`, `/lib/gemini.ts` from Stage 0.
+**Owns**: `/lib/pdf.ts`, `/lib/document.ts`, `/lib/chunking.ts`, `/lib/retrieval.ts`, `/lib/prompts/ingestion.ts`, `/lib/prompts/ask.ts`, `/app/api/material/route.ts`, `/app/api/ask/route.ts`.
+**Reads but never edits**: `/types`, `/lib/sessionStore.ts`, `/lib/redis.ts`, `/lib/gemini.ts` from Stage 0.
 
 - [ ] `/lib/pdf.ts` — extract text + page numbers from an uploaded PDF
+- [ ] `/lib/document.ts` — dispatch extraction for DOCX/DOC/plain-text-family formats (TXT, MD, CSV, TSV, JSON, XML, HTML, RTF, YAML, TEX, SRT, VTT per FR1.1), producing paragraph/section location metadata (FR1.4)
 - [ ] `/lib/chunking.ts` — split text into ~300–500 token chunks with page/section metadata
 - [ ] `/lib/prompts/ingestion.ts` — topic-extraction prompt template (language-parameterized)
-- [ ] `/app/api/material/route.ts` POST — upload/paste → extract → chunk → `embedBatch()` → topic extraction → store in session → return `{ topics }` (FR1)
-- [ ] `/app/api/material/route.ts` DELETE — clear session material/chunks/topics/history (FR8)
-- [ ] Fallback: unreadable/scanned PDF → typed error, no topic extraction attempted (FR1.8, FR-Fallback1)
+- [ ] `/app/api/material/route.ts` POST — `await getOrCreateSession()` → extract (dispatch by file type) → chunk → `embedBatch()` → topic extraction → store on session → **`await saveSession(session)`** → return `{ topics }` (FR1)
+- [ ] `/app/api/material/route.ts` DELETE — `await getOrCreateSession()` → clear session material/chunks/topics/history → **`await saveSession(session)`** (or delete the Redis key outright) (FR8)
+- [ ] Fallback: unreadable/scanned PDF or unsupported binary → typed error, no topic extraction attempted, no save needed (FR1.8, FR-Fallback1)
 - [ ] `/lib/retrieval.ts` — cosine similarity top-k over a session's chunk embeddings
 - [ ] `/lib/prompts/ask.ts` — free-form "ask anything" grounding prompt + the fixed "not covered" strings (English + Indonesian)
-- [ ] `/app/api/ask/route.ts` POST — embed question → retrieve → below-threshold returns fixed message with **no generation call**; above-threshold calls generation scoped to retrieved chunks only (FR5)
+- [ ] `/app/api/ask/route.ts` POST — `await getOrCreateSession()` (read-only, no save needed) → embed question → retrieve → below-threshold returns fixed message with **no generation call**; above-threshold calls generation scoped to retrieved chunks only (FR5)
 - [ ] Pick an initial similarity threshold; flag it clearly as "needs tuning against real material" for the integration phase
-- [ ] **Self-test** (no UI needed yet — call routes directly via curl/Postman/a script): upload the README sample PDF, confirm topics come back sensible; upload a second unrelated PDF, confirm topics differ; ask an out-of-scope question, confirm the "not covered" message fires without a generation call in the logs
+- [ ] **Self-test** (no UI needed yet — call routes directly via curl/Postman/a script): upload the README sample PDF, confirm topics come back sensible; upload a second unrelated PDF, confirm topics differ; ask an out-of-scope question, confirm the "not covered" message fires without a generation call in the logs; confirm a second request against the same session cookie still sees the uploaded material (proves the Redis save/read round-trip actually works, not just that the first request succeeded)
 
 ## Track B — Tutoring Loop
 **Owns**: `/lib/prompts/tutor.ts`, `/app/api/question/route.ts`, `/app/api/answer/route.ts`.
-**Reads but never edits**: `/types`, `/lib/sessionStore.ts`, `/lib/gemini.ts` from Stage 0.
+**Reads but never edits**: `/types`, `/lib/sessionStore.ts`, `/lib/redis.ts`, `/lib/gemini.ts` from Stage 0.
 **Depends on**: Track A's `Chunk`/`Topic` shape existing in the session (already frozen in Stage 0 types, so Track B can build against the *type*, not against Track A's actual running code, until integration).
+**Starting point**: an early version of `/lib/prompts/tutor.ts` and `/app/api/question/route.ts` already exists (see Status note above), including the question-style-rotation and exclusion-list fix. Verify it against the checklist below rather than rebuilding from scratch — in particular, confirm it's been updated to the async `getOrCreateSession`/`saveSession` pattern, since that work predates the Redis migration.
 
-- [ ] `/lib/prompts/tutor.ts` — question-generation prompt (why/what-if/explain/spot-the-mistake, language-parameterized) and marking prompt (score/right/missing/citation structured output, language-parameterized)
-- [ ] `/app/api/question/route.ts` POST `{ topicId, mode }` — retrieve topic's chunk IDs from session, generate one question, store with `sourceChunkIds` (FR2)
-- [ ] `/app/api/answer/route.ts` POST `{ questionId, answerText }` — fetch source chunks, marking call scoped only to those chunks, parse structured `{ score, right, missing, citation }` (FR3)
-- [ ] Fallback: structured output fails to parse twice → return score without a fabricated citation (FR3.5, FR-Fallback4)
+- [ ] `/lib/prompts/tutor.ts` — question-generation prompt (style passed in by the caller, not chosen by the model — FR2.5) and marking prompt (score/right/missing/citation structured output, language-parameterized)
+- [ ] `/app/api/question/route.ts` POST `{ topicId, mode }` — `await getOrCreateSession()` → retrieve topic's chunk IDs → rotate through the 4 styles based on how many questions already exist for this topic → pass prior questions as an exclusion list → generate with a higher temperature (e.g. 0.9) than the marking call's default → store with `sourceChunkIds` → **`await saveSession(session)`** (FR2)
+- [ ] `/app/api/answer/route.ts` POST `{ questionId, answerText }` — `await getOrCreateSession()` → fetch source chunks → marking call scoped only to those chunks (default/lower temperature) → parse structured `{ score, right, missing, citation }` → **`await saveSession(session)`** (FR3)
+- [ ] Fallback: structured output fails to parse twice → return score without a fabricated citation; still save the session, since the attempt/tally update already happened (FR3.5, FR-Fallback4)
 - [ ] Weak-topics logic inside `/app/api/answer/route.ts` — update attempt tally, recompute `status` per FR4.2 (majority wrong/partial, OR last two attempts both wrong)
 - [ ] `mode: "weak-practice"` support in `/app/api/question/route.ts` — restrict to `status === "weak"` topics (FR4.4)
-- [ ] **Self-test**: using hand-constructed fake session data matching the frozen types (don't wait on Track A's real pipeline), confirm question generation and marking both work end-to-end and respect the language parameter
+- [ ] **Self-test**: using hand-constructed fake session data matching the frozen types (don't wait on Track A's real pipeline), confirm question generation and marking both work end-to-end, respect the language parameter, and that clicking "next question" repeatedly on the same topic produces genuinely different questions (style rotates, no repeats) — this was a real bug earlier, re-verify it's actually fixed, not just that the code looks right
+- [ ] **Self-test (Redis-specific)**: confirm that asking for a second question on the same topic in a *new* request actually sees the first question in its exclusion list — if `previousQuestions` is always empty regardless of how many questions exist, the session save-back is missing somewhere
 
 ## Track C — Frontend, Voice Bonus, Infra
-**Owns**: all of `/components`, `/app/page.tsx`, `/app/api/transcribe/route.ts`, Render deployment, README, demo video.
+**Owns**: all of `/components`, `/app/page.tsx`, `/app/api/transcribe/route.ts`, Vercel deployment, README, demo video.
 **Reads but never edits**: `/types`, the Stage 0 API contract doc, `/lib/groq.ts`.
 
 - [ ] Build all UI components against the **Stage 0 API contract**, using hardcoded fixture JSON matching the agreed response shapes — don't wait for Track A/B's real endpoints to exist:
-  - [ ] `UploadForm` (PDF + paste text + language selector)
+  - [ ] `UploadForm` (document upload across the supported formats in FR1.1 + paste text + language selector)
   - [ ] `TopicList` (topic badges with status)
   - [ ] `QuestionCard` + `AnswerBox` (typed input first; voice input added once this component exists)
   - [ ] `FeedbackPanel` (score/right/missing/citation)
@@ -65,7 +83,7 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - [ ] Mic button + live recording UI inside `AnswerBox` — transcript streams into the same text box as typed answers, editable before submit (matches the Claude-voice-input UX pattern)
 - [ ] Fallback: transcription fails/empty → clear inline message in the box (FR7.4, FR-Fallback5)
 - [ ] Wire language selector state through to every API call site (final `fetch` calls will point at Track A/B's real routes once merged)
-- [ ] Set up Render deployment (standalone Node service, per design-doc.md section 7) — can start this anytime, independent of app code being finished
+- [ ] Set up **Vercel** deployment (standard serverless, per design-doc.md section 7) — can start this anytime, independent of app code being finished. Set `GEMINI_API_KEY`, `GROQ_API_KEY`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` in Vercel's project environment variables (check whether Vercel's Storage tab offers native Upstash provisioning first — may set the last two automatically).
 - [ ] Draft README structure (what it does, how to run, how AI is used) — fill in specifics once the merged app is stable
 - [ ] **Self-test**: full UI click-through using fixture data, confirm every screen renders correctly and the voice-to-text UX works end-to-end against the real Groq transcription call
 
@@ -74,6 +92,7 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - [ ] Merge all three track branches into `main`, resolve any import-path mismatches between Track C's fixture assumptions and Track A/B's real response shapes
 - [ ] Swap Track C's fixture `fetch` calls for the real endpoints
 - [ ] Re-check NFR3 across the merged code: confirm no path fires parallel generation calls; confirm embedding calls are batched
+- [ ] **Audit every route for the session save-back pattern** — grep for every place `session.` is mutated and confirm each one is followed by `await saveSession(session)` before the response returns. This is the single highest-risk regression from the Redis migration.
 - [ ] Tune the Track A similarity threshold against real test material now that the full pipeline is wired
 - [ ] Walk through all 5 fallback conditions (requirements.md section 5) manually
 - [ ] Run all 5 official judge tests end-to-end on the merged app, locally first:
@@ -82,6 +101,6 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
   3. Ask something out-of-material, confirm honest refusal (judge test #3)
   4. Switch language mid-session (judge test #4)
   5. Two wrong answers on one topic, confirm weak-topics view updates (judge test #5)
-- [ ] Deploy merged `main` to Render, re-run all 5 judge tests against the **live link**
+- [ ] Deploy merged `main` to **Vercel**, re-run all 5 judge tests against the **live link**
 - [ ] Finalize README, commit the sample PDF, record the demo video
 - [ ] Submit; confirm repo stays public and the live link stays up until results are announced

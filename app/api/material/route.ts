@@ -6,6 +6,7 @@ import {
   clearSession,
   getOrCreateSession,
   getSessionId,
+  saveSession,
   withSessionCookie,
 } from "@/lib/sessionStore";
 import type {
@@ -147,7 +148,7 @@ function toTopics(rawTopics: RawTopic[]): Topic[] {
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);
-  const session = getOrCreateSession(sessionId);
+  const session = await getOrCreateSession(sessionId);
 
   const respond = (body: unknown, status = 200): Response =>
     withSessionCookie(Response.json(body, { status }), sessionId, request);
@@ -294,6 +295,7 @@ export async function POST(request: Request): Promise<Response> {
   session.material = { sourceType, rawText, chunks };
   session.topics = topics;
   session.language = language;
+  await saveSession(session);
 
   const response: MaterialResponse = {
     topics,
@@ -307,6 +309,6 @@ export async function POST(request: Request): Promise<Response> {
 /** DELETE /api/material - clear this session's material, topics and history. */
 export async function DELETE(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);
-  clearSession(sessionId);
+  await clearSession(sessionId);
   return withSessionCookie(Response.json({ ok: true }), sessionId, request);
 }

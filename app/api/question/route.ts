@@ -1,8 +1,13 @@
 import { generate, isRateLimitError } from "@/lib/gemini";
-import { questionGenerationPrompt, type SourceChunk, type QuestionStyle } from "@/lib/prompts/tutor";
+import {
+  questionGenerationPrompt,
+  QUESTION_STYLES,
+  type SourceChunk,
+} from "@/lib/prompts/tutor";
 import {
   getOrCreateSession,
   getSessionId,
+  saveSession,
   withSessionCookie,
 } from "@/lib/sessionStore";
 import type { ApiError, Chunk, Language, Question, Topic } from "@/types";
@@ -21,7 +26,7 @@ function totalAttempts(topic: Topic): number {
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);
-  const session = getOrCreateSession(sessionId);
+  const session = await getOrCreateSession(sessionId);
 
   const respond = (body: unknown, status = 200): Response =>
     withSessionCookie(Response.json(body, { status }), sessionId, request);
@@ -104,8 +109,8 @@ export async function POST(request: Request): Promise<Response> {
     .filter((q) => q.topicId === topic!.id)
     .map((q) => q.text);
 
-  const STYLES: QuestionStyle[] = ["why", "what-if", "explain", "spot-mistake"];
-  const style = STYLES[priorQuestionsForTopic.length % STYLES.length];
+  const style =
+    QUESTION_STYLES[priorQuestionsForTopic.length % QUESTION_STYLES.length];
 
   let questionText: string;
   try {
@@ -144,6 +149,7 @@ export async function POST(request: Request): Promise<Response> {
     language: session.language,
   };
   session.questions[question.id] = question;
+  await saveSession(session);
 
   return respond({ question, topic });
 }

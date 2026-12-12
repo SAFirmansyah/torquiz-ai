@@ -2,6 +2,8 @@
 
 Translates `requirements.md` into an actual system shape: architecture, request flows, prompt design, folder structure, and UI screens. This is what you build against.
 
+> **Update**: deploying to **Vercel**, with session storage backed by **Upstash Redis** (free tier, no card required) instead of an in-memory `Map`. Render's free tier repeatedly required card verification even on the $0 plan (a known, common complaint, not something specific to this account), so we moved off it. Going to Vercel reopens the original concern that made us pick Render in the first place — Vercel serverless functions aren't guaranteed to keep an in-memory `Map` alive across requests or instances — so Upstash Redis replaces the Map rather than being deployed alongside it. See section 2 for the full design.
+
 ## 1. High-level architecture
 
 ```mermaid
@@ -17,7 +19,7 @@ flowchart TB
         API_answer["/api/answer"]
         API_ask["/api/ask"]
         API_transcribe["/api/transcribe"]
-        Store[(In-memory session store,\nkeyed by session id)]
+        Store[(Upstash Redis session store,\nkeyed by session id, TTL-expiring)]
     end
 
     subgraph External
@@ -43,51 +45,67 @@ flowchart TB
     API_transcribe -- live text --> UI
 ```
 
-**Why one Next.js app**: a single Vercel deploy target, API routes double as the backend, and the session store lives in server memory for the duration of the instance (acceptable since there's no cross-session persistence requirement — see NFR/FR8). No separate backend service, no separate vector DB service.
+**Why one Next.js app**: a single Vercel deploy target, API routes double as the backend, and the session store is backed by Upstash Redis (free tier, no card, confirmed well within quota for this app's scale — see NFR3) so session state reliably survives serverless cold starts and multiple function instances. No separate backend service, no separate vector DB service.
 
 ## 2. Session store design
 
-A session store is a plain object keyed by a session ID (random UUID set in a cookie on first visit, no login). For a hackathon-scale deploy (single-ish serverless instance, short-lived demo), an in-memory `Map<sessionId, Session>` on the server is sufficient — **caveat**: Vercel serverless functions can cold-start/scale to multiple instances, so an in-memory Map is not guaranteed to survive between requests in production. Two acceptable approaches, pick one during build:
+A session is identified by a session ID (random UUID set in a cookie on first visit, no login). The session's data (material, chunks, topics, question/attempt history) is stored as one JSON value in Upstash Redis per session ID, via the `@upstash/redis` REST client (HTTP-based, which is exactly why it works reliably from serverless functions — no persistent TCP connection to manage).
 
-- **Simplest (recommended for 48h)**: run the backend as a single long-lived Node process (Render, not Vercel serverless) so in-memory state reliably persists across requests within a session. This only affects *deployment*, not the Next.js code itself — Next.js can run as a standalone Node server on Render just as easily as on Vercel.
-- **Alternative**: if staying on Vercel serverless, back the session store with a free-tier external store (e.g. Vercel KV / Upstash Redis free tier) instead of a plain Map, so state survives across function invocations.
+**Why not an in-memory `Map`**: that was the original plan, paired with Render (a single long-lived Node process) specifically because an in-memory Map only behaves predictably when the same process serves every request in a session. Two things changed that:
+- Render's free tier kept requiring card verification even on the $0 plan — a known, common issue, not fixable by reselecting a plan.
+- Moving to Vercel serverless reintroduces the original problem an in-memory Map has there: functions can cold-start or scale across instances, so a Map isn't guaranteed to survive between two requests in the same session.
 
-Given the earlier "free tools only, minimize moving parts" principle, **default to the Render single-process option** — it keeps the data model in section 3 of the requirements doc unchanged and avoids introducing a new storage dependency.
+Upstash Redis's free tier (confirmed: no card required, 500K commands/month, 250MB storage, 10,000 commands/sec throughput) resolves both: no signup friction, and state now lives outside any single function instance's memory.
+
+**Interface shape** (what `/lib/sessionStore.ts` must expose — all async now, unlike the old Map version):
+
+```ts
+function getSessionId(request: Request): string // reads/generates the session cookie value
+async function getOrCreateSession(sessionId: string): Promise<Session> // Redis GET, or a fresh empty Session if none exists
+async function saveSession(session: Session): Promise<void> // Redis SET, with a TTL (e.g. 24h, refreshed on every save)
+function withSessionCookie(response: Response, sessionId: string, request: Request): Response // unchanged — sets/refreshes the cookie on the outgoing response
+```
+
+**Critical implementation note, since this changes a pattern every route relies on**: a `Session` object read from Redis is a plain deserialized value, not a live reference the way a Map's stored object was. Code that does `session.questions[id] = question` and returns a response **without** an explicit `await saveSession(session)` afterward will silently lose that change on the next request. Every route that mutates session state (`/api/material`, `/api/question`, `/api/answer`, `/api/ask`'s nothing-to-mutate path is the exception) must call `getOrCreateSession` with `await`, mutate, then `await saveSession(session)` before responding. This is the single most important behavior change builder agents need to carry into Track A/B/C's route code — treat it as part of the frozen Stage 0 contract, not an implementation detail left to each track's discretion.
+
+**TTL**: set (and refresh on every `saveSession`) to something like 24 hours. This keeps the "no login, ephemeral session" intent from FR8.2 intact — a session that's abandoned expires on its own — while still surviving a realistic judge-testing window (upload → several Q&A rounds → language switch, all well under 24h). The explicit "delete my material" action (FR8.1) remains the immediate, learner-initiated way to clear a session; the TTL is the automatic backstop for abandoned ones.
+
+**Storage footprint sanity check**: a `Chunk`'s embedding is a 3072-dimensional float vector; as JSON text that's roughly 20-30KB per chunk. An 80-120 chunk document (a 10-20pg PDF) is therefore roughly 2-3MB of embeddings per session, comfortably within Upstash's 10MB per-request cap and far under the 250MB total free-tier storage for the handful of concurrent sessions a hackathon demo will see. Not a concern at this scale, but worth knowing if you're ever tempted to embed a much larger document.
 
 ## 3. Request flows
 
 ### 3.1 Upload material
 1. Learner uploads a document (PDF, DOCX, DOC, TXT, MD, …) or pastes text, selects language.
-2. `POST /api/material`: extract text (+page/section metadata) → chunk (~300–500 tokens) → embed each chunk via Gemini embeddings → run one topic-extraction LLM call over the chunk set → store `Chunk[]` and `Topic[]` in `Session`.
+2. `POST /api/material`: `await getOrCreateSession()` → extract text (+page/section metadata) → chunk (~300–500 tokens) → embed each chunk via Gemini embeddings (batched — NFR3) → run one topic-extraction LLM call over the chunk set → store `Chunk[]` and `Topic[]` on the session object → `await saveSession(session)`.
 3. Response: topic list rendered in the UI (learner sees this before any question starts).
-4. Failure path: extraction yields empty/garbage text → return a typed error (`{ error: "unreadable" }`) → UI shows FR-Fallback1 message, no topics rendered.
+4. Failure path: extraction yields empty/garbage text → return a typed error (`{ error: "unreadable" }`) → UI shows FR-Fallback1 message, no topics rendered, no save needed since nothing changed.
 
 ### 3.2 Ask for a question
 1. Learner picks a topic (or "practise weak topics" mode, which internally restricts to topics with `status === "weak"`).
-2. `POST /api/question { topicId, mode }`: look up topic's `chunkIds` → fetch those `Chunk.text` → prompt Gemini (template in section 5) for one understanding-level question in the selected language → store `Question` (with `sourceChunkIds`) → return it to the UI.
+2. `POST /api/question { topicId, mode }`: `await getOrCreateSession()` → look up topic's `chunkIds` → fetch those `Chunk.text` → rotate through the four question styles and pass previously-asked questions for this topic as an exclusion list (FR2.5) → prompt Gemini (template in section 5) for one understanding-level question, in that style, in the selected language → store `Question` (with `sourceChunkIds`) on the session → `await saveSession(session)` → return it to the UI.
 
 ### 3.3 Submit an answer (typed or voice)
 1. If voice: learner records; `POST /api/transcribe` streams/returns transcript text into the answer box live; learner can edit.
 2. Learner submits (same button, same payload shape regardless of input method — `answerSource` is just metadata for analytics/debugging, not branching logic).
-3. `POST /api/answer { questionId, answerText }`: look up the `Question.sourceChunkIds` → fetch those chunks' text → prompt Gemini (marking template, section 5) with **only** that chunk text + the answer → parse structured response `{ score, right, missing, citation }`.
-4. Update `Topic.attempts` tally and recompute `status` (FR4.2 rule) → return `Attempt` + updated topic status to UI → weak-topics view re-renders immediately (no reload, client-side state update from the response).
-5. Failure path: structured output fails to parse twice → return `{ score, right, missing, citation: null }` → UI shows the score/feedback without a citation line rather than fabricating one.
+3. `POST /api/answer { questionId, answerText }`: `await getOrCreateSession()` → look up the `Question.sourceChunkIds` → fetch those chunks' text → prompt Gemini (marking template, section 5) with **only** that chunk text + the answer → parse structured response `{ score, right, missing, citation }`.
+4. Update `Topic.attempts` tally and recompute `status` (FR4.2 rule) on the session object → `await saveSession(session)` → return `Attempt` + updated topic status to UI → weak-topics view re-renders immediately (no reload, client-side state update from the response).
+5. Failure path: structured output fails to parse twice → return `{ score, right, missing, citation: null }` → UI shows the score/feedback without a citation line rather than fabricating one. Still save the session (the attempt and tally update did happen) before responding.
 
 ### 3.4 Free-form question ("is X covered?")
 1. Learner types a question into a separate "ask anything about your material" input (distinct from answering a posed question).
-2. `POST /api/ask { questionText }`: embed the question → cosine-similarity against all stored chunk embeddings → if max similarity < threshold, **skip the Gemini call entirely** and return the fixed "not covered" message (in the selected language) → if above threshold, call Gemini with only the top-k retrieved chunks and the question, same grounding rule as marking.
+2. `POST /api/ask { questionText }`: `await getOrCreateSession()` (read-only here — no mutation, no save needed) → embed the question → cosine-similarity against all stored chunk embeddings → if max similarity < threshold, **skip the Gemini call entirely** and return the fixed "not covered" message (in the selected language) → if above threshold, call Gemini with only the top-k retrieved chunks and the question, same grounding rule as marking.
 3. This is the structural enforcement of FR5 — the gate happens before any generation call exists, not as a hope that the model says the right thing.
 
 ### 3.5 Delete material
-1. Learner clicks "delete my material" → `DELETE /api/material` → server clears that session's `material`, `chunks`, `topics`, `history` → UI resets to the upload screen.
+1. Learner clicks "delete my material" → `DELETE /api/material` → `await getOrCreateSession()` → clear that session's `material`, `chunks`, `topics`, `history` on the object → `await saveSession(session)` (or, equivalently, delete the Redis key outright and let the next request create a fresh empty session — either is fine, pick one and be consistent) → UI resets to the upload screen.
 
 ## 4. Prompt design (templates, parameterized by language)
 
 All prompts are parameterized by `{language}` ("English" or "Indonesian") and never mix languages in output. Keep these as versioned template strings/functions, not scattered inline strings, so language and grounding rules stay centrally auditable — this also makes NFR1 (grounding enforced structurally) easier to verify: every one of these functions requires `chunks` as a parameter, so there's no code path that calls Gemini for generation/marking without passing material context.
 
 - **Topic extraction**: input = all chunks (or chunk summaries if the document is large); instruction = "identify the distinct topics covered in this material; for each, list which chunk IDs support it; do not add topics not evidenced in the text."
-- **Question generation**: input = one topic's chunk text; instruction = "write one question that tests understanding (why / what-if / explain-in-your-own-words / spot-the-mistake), answerable only from this text, in {language}; do not ask about anything not stated here."
-- **Marking**: input = question + chunk text + learner's answer; instruction = "score the answer from 0–100 using ONLY the provided text as ground truth, even if you know more about this topic elsewhere; state what was right, what was missing, and quote the exact sentence(s) from the text that support your marking; respond in {language}; output as structured JSON: `{score, right, missing, citation}`."
+- **Question generation**: input = one topic's chunk text, a specific required question style (why / what-if / explain-in-your-own-words / spot-the-mistake — chosen by the caller, not left to the model, per FR2.5), and the list of previously-asked questions for this topic to avoid repeating; instruction = "write one question using the given style, answerable only from this text, in {language}; do not ask about anything not stated here; do not repeat or closely rephrase any of the previously-asked questions." Call with a higher temperature (e.g. 0.9) than the default — low temperature plus an otherwise-identical prompt is what caused the original repeated-question bug.
+- **Marking**: input = question + chunk text + learner's answer; instruction = "score the answer from 0–100 using ONLY the provided text as ground truth, even if you know more about this topic elsewhere; state what was right, what was missing, and quote the exact sentence(s) from the text that support your marking; respond in {language}; output as structured JSON: `{score, right, missing, citation}`." Keep this at the default (lower) temperature — marking should be consistent and strict, not creative.
 - **Free-form answer (ask)**: input = question + top-k retrieved chunks; instruction = "answer only using the provided text; if the provided text doesn't address the question, say so explicitly rather than answering from general knowledge; respond in {language}."
 - **Out-of-material fixed message**: not an LLM call — a static string per language ("This isn't covered in your uploaded material." / Indonesian equivalent), returned directly by the retrieval gate (section 3.4).
 
@@ -125,10 +143,11 @@ State management: React state/context at the page level is sufficient (no need f
 /lib
   gemini.ts               (generation + embedding client wrapper)
   groq.ts                 (whisper transcription client wrapper)
+  redis.ts                (Upstash Redis client wrapper — new)
   chunking.ts             (text splitting + metadata)
   retrieval.ts            (cosine similarity top-k)
   prompts.ts              (all prompt templates, section 4)
-  sessionStore.ts         (in-memory Map<sessionId, Session>)
+  sessionStore.ts         (Upstash Redis-backed session store; async get/save, TTL — was an in-memory Map)
   pdf.ts                  (PDF text + page extraction)
   document.ts             (DOCX/DOC/plain-text extraction dispatch)
 /types
@@ -138,8 +157,13 @@ README.md
 
 ## 7. Deployment plan
 
-- Host the Next.js app as a standalone Node server on Render (see section 2 rationale) rather than Vercel serverless, so the in-memory session store behaves predictably.
-- Environment variables: `GEMINI_API_KEY`, `GROQ_API_KEY` set in Render's dashboard, never committed (`.env` in `.gitignore` from commit one).
+- Host the Next.js app on **Vercel** (standard serverless deployment — no special config needed now that the session store doesn't depend on a single long-lived process).
+- Environment variables, set in Vercel's project settings (never committed, `.env*` in `.gitignore` from commit one):
+  - `GEMINI_API_KEY`
+  - `GROQ_API_KEY`
+  - `UPSTASH_REDIS_REST_URL`
+  - `UPSTASH_REDIS_REST_TOKEN`
+  - Check whether Vercel's own Storage/Integrations tab offers native Upstash provisioning (it has historically existed) — if so, it can create the database and set these last two automatically; otherwise set them manually from the Upstash console's Details tab, same values used in local `.env.local`.
 - Smoke-test the deployed link in an incognito window before submission (upload → question → answer → citation → weak topic → language switch → out-of-material) — this is the section 6 acceptance checklist from requirements.md, run against the live URL, not just localhost.
 
 ## 8. Open implementation risk to watch
@@ -149,3 +173,5 @@ README.md
   - All generation calls (`lib/gemini.ts`) must be invoked one at a time — never fan out parallel calls across topics/questions, since 15 RPM will 429 under concurrency.
   - Chunk embedding (`lib/chunking.ts` → `lib/gemini.ts`) must batch multiple chunks per request rather than one request per chunk, since a single long document can otherwise consume most of the embedding quota in one upload.
   - Keep the model name behind one exported constant (e.g. `GENERATION_MODEL` in `lib/gemini.ts`) rather than inlined per call site, so swapping between `gemini-3.1-flash-lite` and `gemini-3.5-flash-lite` (or up to `gemini-3.8-flash` if output quality demands it) during testing stays a one-line change.
+- **Session save-back is now a required pattern, not automatic.** The single most likely new bug class after this architecture change: a route mutates `session.*` and returns a response without `await saveSession(session)` first, so the change silently doesn't persist. Code review every route touching session state against this specifically.
+- **Upstash free-tier quota (500K commands/month) is not expected to be a real constraint** at this app's scale (a handful of sessions, a few reads/writes per request) — Gemini's 15 RPM remains the binding constraint in the system, not Redis.

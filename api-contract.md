@@ -1,7 +1,7 @@
 # API Contract (Stage 0)
 
-All routes live in the Next.js app (`/app/api/...`) and share one in-memory
-session, identified by the `tutor_session` cookie. The first response that needs
+All routes live in the Next.js app (`/app/api/...`) and share one
+Redis-backed session, identified by the `tutor_session` cookie. The first response that needs
 a session sets the cookie (`Set-Cookie: tutor_session=...`); clients must send
 cookies on subsequent requests (`fetch(..., { credentials: "same-origin" })`).
 

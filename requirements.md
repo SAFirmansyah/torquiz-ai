@@ -2,6 +2,8 @@
 
 Derived from `product-spec.md`. This doc breaks the spec down into concrete functional requirements (FR), non-functional requirements (NFR), the data model, and API surface — the level needed to start building against, not just agreeing on direction.
 
+> **Update**: session storage is now Redis-backed (Upstash, free tier), not in-memory — see design-doc.md section 2 for the full rationale (Render's free tier required card verification; Vercel serverless can't reliably keep an in-memory `Map` alive across requests). This changes FR1.5 and FR8.2 below, and the data model's storage description in section 3. No FR/NFR numbering changed, only wording.
+
 ## 1. Functional Requirements
 
 ### FR1 — Material ingestion
@@ -9,7 +11,7 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 - FR1.2: Learner can paste plain text into a textarea instead of uploading.
 - FR1.3 (stretch): Learner can submit a web page URL; server fetches and extracts readable text.
 - FR1.4: On ingestion, server extracts text with location metadata — page number for PDF, paragraph/section index for DOCX/DOC/plain-text files, pasted text and web pages.
-- FR1.5: Server chunks extracted text (~300–500 tokens/chunk) and embeds each chunk, storing vectors + location metadata in the session's in-memory store.
+- FR1.5: Server chunks extracted text (~300–500 tokens/chunk) and embeds each chunk, storing vectors + location metadata in the session store (Redis-backed via Upstash — see design-doc.md section 2).
 - FR1.6: Server runs one topic-extraction LLM call over the chunked material and returns a topic list, each topic linked to its supporting chunk ID(s).
 - FR1.7: Topic list is displayed to the learner before any questions start (satisfies "processed into topics the learner can see").
 - FR1.8: If extraction yields no usable text (e.g. scanned/image-only PDF, unsupported binary file), show an explicit error and do not proceed to topic extraction (see FR-Fallback1).
@@ -19,6 +21,7 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 - FR2.2: Questions must be understanding-level, not recall-level — prompt explicitly requires one of: "why", "what would happen if", "explain in your own words", "spot the mistake".
 - FR2.3: Each generated question stores its source chunk ID(s) for later use in marking.
 - FR2.4: Question text and all learner-facing text for it are generated in the learner's selected language (FR6).
+- FR2.5: Consecutive questions on the same topic must not repeat the same style or closely rephrase a prior question — enforced by rotating through the four question styles and passing previously-asked questions (for that topic) into the generation prompt as an exclusion list.
 
 ### FR3 — Answer input and marking
 - FR3.1: Learner can type a free-text answer in a text box.
@@ -51,21 +54,22 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 
 ### FR8 — Data control
 - FR8.1: Learner has a visible "delete my material" action that clears uploaded content, chunks/embeddings, topic list, and weak-topic history for the current session.
-- FR8.2: Session data (material, chunks, topics, weak-topic tallies) is never persisted beyond the session store; there is no account/login and nothing survives intentionally across sessions.
+- FR8.2: Session data (material, chunks, topics, weak-topic tallies) lives only in the Redis-backed session store, keyed by a client-held session token — no account/login, nothing identifies the learner across sessions. Each session key carries a TTL (e.g. 24h, refreshed on activity) so abandoned sessions expire automatically rather than accumulating indefinitely; this is in addition to, not instead of, the explicit delete action in FR8.1.
 
 ## 2. Non-Functional Requirements
 
 - NFR1 — **Grounding integrity**: no LLM call involved in question generation or marking may run without explicit chunk context attached; this is an architectural rule, not just a prompt convention, so it should be enforced in code (e.g. a single function that always requires chunk IDs as a parameter) rather than left to prompt discipline alone.
-- NFR2 — **Live demo reliability**: the deployed app must handle a judge uploading an arbitrary 10–20 page PDF or other supported document (FR1) without crashing, within a reasonable wait (define a target, e.g. under ~30–60s for ingestion+topic extraction, before the hackathon deadline based on real testing).
+- NFR2 — **Live demo reliability**: the deployed app must handle a judge uploading an arbitrary 10–20 page PDF or other supported document (FR1) without crashing, within a reasonable wait (define a target, e.g. under ~30–60s for ingestion+topic extraction, before the hackathon deadline based on real testing). This budget now includes one or more Redis round-trips per request (session read + save-back after mutation) — negligible individually, but worth including when timing ingestion specifically, since it chunks+embeds+saves in one request.
 - NFR3 — **Free-tier survivability**: confirmed from the actual AI Studio console (not public docs, which don't publish current numbers): Gemini generation models (`gemini-3.1-flash-lite` and `gemini-3.5-flash-lite`) are capped at **15 RPM / 250K TPM / 500 RPD** on the free tier — identical for both, so model choice is a quality/speed decision, not a quota one. Gemini embeddings have a larger budget (~100 RPM / 30K TPM / ~1K RPD). Design implications, not just a "check later" note:
   - Generation calls must be issued serially, never in parallel (e.g. never `Promise.all` across multiple topics' question-generation calls) — 15 RPM is low enough that concurrent calls will trigger 429s.
   - Embedding calls must be batched (multiple chunks per API call, not one call per chunk) — a single 20-page PDF can produce 80–120 chunks, which would burn most of the embedding RPM/RPD budget in one upload if embedded one-at-a-time.
   - 500 generation requests/day is enough for a demo and judge testing, but tight enough to actively monitor during development — repeated manual testing while building can burn through it faster than expected, so check the AI Studio usage dashboard periodically while developing, not just before submission.
   - If a limit is hit despite this, show a graceful "rate limited, try again shortly" message rather than a raw error.
+  - Upstash Redis's free tier (500K commands/month, 10,000 commands/sec throughput, 250MB storage, confirmed no card required) is not expected to be a constraint at hackathon scale — one session read + one save-back per mutating request is well within this, so Redis is not the bottleneck; Gemini's 15 RPM remains the tightest constraint in the system.
 - NFR4 — **No fabricated citations**: anywhere a citation is shown, it must trace to an actual stored chunk — never a generated-looking but unverified string.
 - NFR5 — **Readable, committed-incrementally code**: per the engineering rubric criterion, commit history should show real incremental progress, not one final commit.
 
-## 3. Data model (session-scoped, in-memory)
+## 3. Data model (session-scoped, stored in Upstash Redis — one JSON value per session key, TTL-expiring)
 
 ```
 Session {
@@ -117,6 +121,8 @@ Attempt {
 }
 ```
 
+**Note for implementers**: unlike an in-memory `Map`, a `Session` read from Redis is a plain deserialized object, not a live reference — mutating it in route code does **not** persist automatically. Every code path that changes `session.*` (adding a question, recording an attempt, updating topic status, clearing material) must explicitly write the session back (e.g. `await saveSession(session)`) before the response is returned. See design-doc.md section 2 for the exact interface shape.
+
 ## 4. API surface (indicative — adjust to actual framework conventions during build)
 
 - `POST /api/material` — upload a document (PDF/DOCX/DOC/TXT/MD/…) or plain text → returns `{ topics: Topic[] }`, stores chunks/embeddings in session.
@@ -143,4 +149,4 @@ Attempt {
 4. Switch language mid-session → next generated question and its marking feedback are in the new language.
 5. Deliberately answer two questions on the same topic incorrectly → that topic's status visibly flips to "weak" without a page reload.
 
-All six must pass as a manual pre-submission checklist, not just be "implemented in code."
+All six must pass as a manual pre-submission checklist, not just be "implemented in code." Run this checklist against the **deployed Vercel link**, not just localhost — see design-doc.md section 7.

@@ -3,6 +3,7 @@ import { markingPrompt, type SourceChunk } from "@/lib/prompts/tutor";
 import {
   getOrCreateSession,
   getSessionId,
+  saveSession,
   withSessionCookie,
 } from "@/lib/sessionStore";
 import type {
@@ -138,7 +139,7 @@ function computeStatus(topic: Topic, history: Attempt[]): TopicStatus {
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);
-  const session = getOrCreateSession(sessionId);
+  const session = await getOrCreateSession(sessionId);
 
   const respond = (body: unknown, status = 200): Response =>
     withSessionCookie(Response.json(body, { status }), sessionId, request);
@@ -278,6 +279,7 @@ export async function POST(request: Request): Promise<Response> {
     topic.attempts.wrong += 1;
   }
   topic.status = computeStatus(topic, session.history);
+  await saveSession(session);
 
   return respond({ attempt, topic });
 }

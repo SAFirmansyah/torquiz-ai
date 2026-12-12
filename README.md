@@ -4,7 +4,7 @@ A grounded personal tutor: upload a PDF or paste your notes, get a topic map,
 practise understanding-level questions, and receive feedback that cites the
 exact page or section it came from.
 
-> Deployed app: **TODO(user): add the Render URL here**
+> Deployed app: **TODO(user): add the Vercel URL here**
 > Demo video: **TODO(user): add the demo video link here**
 
 ## Features
@@ -32,7 +32,7 @@ exact page or section it came from.
 
 ## Setup
 
-Requirements: Node.js 20+, a Gemini API key and a Groq API key.
+Requirements: Node.js 20+, a Gemini API key, a Groq API key, and an Upstash Redis database (free tier, no card).
 
 ```bash
 npm install
@@ -40,6 +40,8 @@ cp .env.example .env.local
 # then edit .env.local:
 #   GEMINI_API_KEY=...
 #   GROQ_API_KEY=...
+#   UPSTASH_REDIS_REST_URL=...
+#   UPSTASH_REDIS_REST_TOKEN=...
 npm run dev
 ```
 
@@ -71,9 +73,11 @@ lib/                        Gemini + Groq clients, chunking, retrieval, PDF and
 types/index.ts              shared domain types
 ```
 
-There is no database and no login. A `tutor_session` cookie identifies an
-in-memory `Session` on the server, so the app must run as **one long-lived Node
-process** (see deployment below). Nothing survives a restart by design.
+There is no account or login. A `tutor_session` cookie identifies a `Session`
+stored as one JSON value in **Upstash Redis** (`lib/redis.ts` +
+`lib/sessionStore.ts`), with a 24h TTL refreshed on every save. This works from
+Vercel's serverless functions because Redis lives outside any single instance.
+The explicit "delete material" action removes the session key immediately.
 
 ## How AI is used
 
@@ -93,24 +97,24 @@ Every generation call is grounded in retrieved chunk text passed explicitly by
 the caller. Free-tier rate limits are respected by keeping generation calls
 serial and showing a "rate limited, try again shortly" message on 429.
 
-## Deployment (Render, single Node process)
+## Deployment (Vercel + Upstash Redis)
 
-The in-memory session store requires one long-lived instance, so deploy as a
-Render **Web Service** (Node runtime), not a serverless platform. A
-`render.yaml` blueprint is included:
+Deploy the Next.js app to **Vercel** (standard serverless). Session state lives
+in Upstash Redis, so no single-process constraint applies.
 
-- Build: `npm ci && npm run build`
-- Start: `npm run start` (Next.js reads Render's `$PORT`)
-- Environment: `GEMINI_API_KEY`, `GROQ_API_KEY` set in the Render dashboard
-  (never committed; `.env*` is gitignored)
+- Build: `npm run build` (Vercel detects Next.js automatically)
+- Environment variables in Vercel project settings (never committed):
+  `GEMINI_API_KEY`, `GROQ_API_KEY`, `UPSTASH_REDIS_REST_URL`,
+  `UPSTASH_REDIS_REST_TOKEN`
+- Upstash: create a free Redis database and copy the REST URL/token from its
+  Details tab (Vercel's Storage/Integrations tab may provision it automatically).
 
 Notes:
 
-- Keep the service at **one instance**. Scaling horizontally would split the
-  in-memory sessions across processes.
-- Render's free plan sleeps on idle; the first request after sleep is slow and
-  in-memory sessions are lost on restart. For a demo, open the app once before
-  judging.
+- Sessions expire 24h after the last activity, or immediately via "delete
+  material".
+- Vercel limits serverless request bodies (4.5 MB by default), so very large
+  uploads can be rejected by the platform before reaching the app.
 - Smoke-test the deployed URL in an incognito window: upload → question →
   answer → citation → weak topic → language switch → out-of-material.
 
@@ -122,7 +126,11 @@ content changes.**
 
 ## Known limits
 
-- Sessions are per-process and lost on restart (by design, FR8.2).
+- Sessions are anonymous and expire after 24h of inactivity (or on delete) by
+  design (FR8.2). Writes are last-write-wins: two concurrent requests on the
+  same session can overwrite each other's changes.
+- Uploads are capped at 4 MB to stay under Vercel's serverless request-body
+  limit.
 - Documents must contain a text layer. Scanned/image-only PDFs and unsupported
   binary files show an explicit "couldn't read this as text" message.
 - Supported uploads: PDF, DOCX, legacy DOC, and UTF-8 text formats (TXT, MD,

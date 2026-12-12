@@ -20,8 +20,9 @@ export interface ExtractedDocument {
   fileName: string;
 }
 
-// TODO(user): tune the upload size cap for your deployment (Render memory).
-export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+// TODO(user): Vercel's serverless request-body limit is 4.5 MB by default;
+// raise this only if you deploy somewhere with a larger limit.
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 const DOCX_MIME =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";

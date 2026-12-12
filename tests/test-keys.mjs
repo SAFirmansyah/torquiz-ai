@@ -24,3 +24,14 @@ async function testEmbedding() {
 
 testGemini().catch((e) => console.error("Gemini generation FAILED:", e.message));
 testEmbedding().catch((e) => console.error("Gemini embedding FAILED:", e.message));
+
+import { Redis } from "@upstash/redis";
+
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_REST_URL,
+  token: process.env.UPSTASH_REDIS_REST_TOKEN,
+});
+
+await redis.set("test-key", "hello from torquiz");
+const value = await redis.get("test-key");
+console.log("Upstash OK:", value);
