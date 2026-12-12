@@ -5,7 +5,11 @@ import type { Chunk } from "@/types";
  * by the uploaded material.
  * TODO(user): tune this against real material during integration.
  */
-export const SIMILARITY_THRESHOLD = 0.45;
+// Tuned against public/sample-material.pdf with gemini-embedding-2: in-scope
+// questions scored 0.69-0.74, unrelated questions 0.49-0.55.
+// TODO(user): re-tune if you change the embedding model or add very different
+// material.
+export const SIMILARITY_THRESHOLD = 0.6;
 
 export interface ScoredChunk {
   chunk: Chunk;
