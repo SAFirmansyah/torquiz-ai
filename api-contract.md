@@ -24,9 +24,13 @@ Types are defined in `/types/index.ts` (`Session`, `Chunk`, `Topic`,
 
 | field      | type            | required | notes                            |
 | ---------- | --------------- | -------- | -------------------------------- |
-| `file`     | PDF file        | one of   | `file` or `text` must be present  |
+| `file`     | document file   | one of   | `file` or `text` must be present  |
 | `text`     | string          | one of   | pasted material                  |
 | `language` | `"en" \| "id"`  | no       | defaults to `en`                 |
+
+Accepted `file` types: PDF (page-aware), DOCX, legacy DOC, and UTF-8 text files
+such as TXT, MD, CSV, TSV, JSON, XML, HTML, RTF, YAML, TEX, SRT and VTT. Unknown
+binary files are rejected with `422 unreadable`.
 
 Process: extract text (+ page/section metadata) → chunk → `embedBatch()` →
 one topic-extraction generation call → store chunks/topics on the session.

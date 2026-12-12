@@ -9,9 +9,9 @@ exact page or section it came from.
 
 ## Features
 
-- **Material ingestion** — drag-and-drop a PDF or paste text. The server
-  extracts text with page/section metadata, chunks and embeds it, then groups
-  it into topics (FR1).
+- **Material ingestion** — drag-and-drop a document (PDF, DOCX, DOC, TXT, MD,
+  CSV, JSON, XML, HTML, RTF, …) or paste text. The server extracts text with
+  page/section metadata, chunks and embeds it, then groups it into topics (FR1).
 - **Topic map** — every topic shows an `unseen` / `ok` / `weak` badge.
 - **Tutoring loop** — pick a topic to get a generated question, answer it in
   your own words, and get a score plus "what was right", "what was missing"
@@ -66,8 +66,8 @@ app/
   api/transcribe/route.ts   POST audio → Groq Whisper transcript
 components/                 UploadForm, TopicList, QuestionCard, AnswerBox,
                             FeedbackPanel, WeakTopicsPanel, AskBox, copy/i18n
-lib/                        Gemini + Groq clients, chunking, retrieval, PDF
-                            extraction, prompts, in-memory session store
+lib/                        Gemini + Groq clients, chunking, retrieval, PDF and
+                            DOCX/DOC/text extraction, prompts, session store
 types/index.ts              shared domain types
 ```
 
@@ -123,7 +123,9 @@ content changes.**
 ## Known limits
 
 - Sessions are per-process and lost on restart (by design, FR8.2).
-- PDFs must contain a text layer; scanned/image-only PDFs show an explicit
-  "couldn't read this as text" message.
+- Documents must contain a text layer. Scanned/image-only PDFs and unsupported
+  binary files show an explicit "couldn't read this as text" message.
+- Supported uploads: PDF, DOCX, legacy DOC, and UTF-8 text formats (TXT, MD,
+  CSV, TSV, JSON, XML, HTML, RTF, YAML, TEX, SRT, VTT, …).
 - Voice transcription depends on Groq availability; failures show an inline
   message and you can always type instead.

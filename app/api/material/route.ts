@@ -1,6 +1,6 @@
 import { chunkPages, chunkText, type ChunkDraft } from "@/lib/chunking";
+import { extractDocument } from "@/lib/document";
 import { embedBatch, extractJson, generate, isRateLimitError } from "@/lib/gemini";
-import { extractPdfText } from "@/lib/pdf";
 import { buildTopicExtractionPrompt } from "@/lib/prompts/ingestion";
 import {
   clearSession,
@@ -189,20 +189,20 @@ export async function POST(request: Request): Promise<Response> {
       : null;
 
   if (file) {
-    sourceType = "pdf";
     try {
       const buffer = new Uint8Array(await file.arrayBuffer());
-      const pdf = await extractPdfText(buffer);
-      pageCount = pdf.pageCount;
-      rawText = pdf.pages
-        .map((page) => page.text)
-        .filter((text) => text.length > 0)
-        .join("\n\n");
-      draftChunks = chunkPages(pdf.pages);
+      const document = await extractDocument(buffer, file.name, file.type);
+      sourceType = document.sourceType;
+      rawText = document.text;
+      pageCount = document.pageCount;
+      draftChunks =
+        document.sourceType === "pdf" && document.pages
+          ? chunkPages(document.pages)
+          : chunkText(document.text);
     } catch {
       return fail(
         "unreadable",
-        "Couldn't read this PDF. Try a text-based PDF or paste your notes instead.",
+        "Couldn't read this file as text. Try a text-based PDF, DOCX/DOC, TXT/MD file, or paste your notes instead.",
         422,
       );
     }

@@ -25,7 +25,7 @@ flowchart TB
         Groq[Groq Whisper API\nspeech-to-text]
     end
 
-    UI -- upload PDF/text --> API_material
+    UI -- upload document/text --> API_material
     API_material -- extract, chunk, embed --> Gemini
     API_material -- store chunks/topics --> Store
     UI -- request question --> API_question
@@ -57,7 +57,7 @@ Given the earlier "free tools only, minimize moving parts" principle, **default 
 ## 3. Request flows
 
 ### 3.1 Upload material
-1. Learner uploads PDF or pastes text, selects language.
+1. Learner uploads a document (PDF, DOCX, DOC, TXT, MD, …) or pastes text, selects language.
 2. `POST /api/material`: extract text (+page/section metadata) → chunk (~300–500 tokens) → embed each chunk via Gemini embeddings → run one topic-extraction LLM call over the chunk set → store `Chunk[]` and `Topic[]` in `Session`.
 3. Response: topic list rendered in the UI (learner sees this before any question starts).
 4. Failure path: extraction yields empty/garbage text → return a typed error (`{ error: "unreadable" }`) → UI shows FR-Fallback1 message, no topics rendered.
@@ -130,6 +130,7 @@ State management: React state/context at the page level is sufficient (no need f
   prompts.ts              (all prompt templates, section 4)
   sessionStore.ts         (in-memory Map<sessionId, Session>)
   pdf.ts                  (PDF text + page extraction)
+  document.ts             (DOCX/DOC/plain-text extraction dispatch)
 /types
   index.ts                (Session, Chunk, Topic, Question, Attempt — from requirements.md section 3)
 README.md

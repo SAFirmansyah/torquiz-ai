@@ -13,11 +13,11 @@ interface UploadFormProps {
   disabled?: boolean;
 }
 
-type UploadMode = "pdf" | "text";
+type UploadMode = "file" | "text";
 
-function isPdf(file: File): boolean {
-  return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-}
+// Hint list only; the server decides what it can actually read.
+const ACCEPTED_FILE_TYPES =
+  ".pdf,.doc,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.rtf,.log,.yaml,.yml,.tex,.srt,.vtt,application/pdf,text/*,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export default function UploadForm({
   language,
@@ -28,7 +28,7 @@ export default function UploadForm({
   const copy = COPY[language];
   const fileInputId = useId();
 
-  const [mode, setMode] = useState<UploadMode>("pdf");
+  const [mode, setMode] = useState<UploadMode>("file");
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -37,10 +37,6 @@ export default function UploadForm({
 
   function acceptFile(candidate: File | undefined): void {
     if (!candidate) return;
-    if (!isPdf(candidate)) {
-      setError(copy.pdfOnly);
-      return;
-    }
     setError(null);
     setFile(candidate);
   }
@@ -56,7 +52,7 @@ export default function UploadForm({
     if (submitting) return;
 
     const form = new FormData();
-    if (mode === "pdf") {
+    if (mode === "file") {
       if (!file) {
         setError(copy.materialRequired);
         return;
@@ -116,7 +112,7 @@ export default function UploadForm({
       >
         {(
           [
-            { value: "pdf", label: copy.tabPdf },
+            { value: "file", label: copy.tabFile },
             { value: "text", label: copy.tabText },
           ] as const
         ).map((tab) => (
@@ -142,7 +138,7 @@ export default function UploadForm({
       </div>
 
       <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-4" noValidate>
-        {mode === "pdf" ? (
+        {mode === "file" ? (
           <div
             onDragOver={(event) => {
               event.preventDefault();
@@ -159,7 +155,7 @@ export default function UploadForm({
             <input
               id={fileInputId}
               type="file"
-              accept="application/pdf,.pdf"
+              accept={ACCEPTED_FILE_TYPES}
               className="sr-only"
               disabled={busy}
               onChange={(event) => {

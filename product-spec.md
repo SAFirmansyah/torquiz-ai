@@ -1,6 +1,6 @@
 # Product Spec: Grounded Personal Tutor
 
-> Supersedes the earlier "lecture-to-notes-and-quiz" spec. The official track brief requires a tutor grounded in learner-uploaded study material (PDF / pasted notes / web page), not a lecture/meeting summarizer. Audio/video transcription (Groq Whisper, chunked transcription) is dropped entirely — it isn't part of this mission.
+> Supersedes the earlier "lecture-to-notes-and-quiz" spec. The official track brief requires a tutor grounded in learner-uploaded study material (documents / pasted notes / web page), not a lecture/meeting summarizer. Documents include PDF, DOCX, legacy DOC, TXT, MD and other text formats. Audio/video transcription (Groq Whisper, chunked transcription) is dropped entirely — it isn't part of this mission.
 
 ## 1. Problem
 
@@ -14,11 +14,11 @@ A learner (student, or anyone self-studying from a specific document) who has on
 
 ## 3. Core user story
 
-> "I upload a PDF, paste my notes, or give a web page URL. The tutor reads it, shows me the topics it found, and asks me questions that actually test understanding (not just recall). I answer in my own words, in my chosen language. It tells me what I got right, what I missed, and shows me exactly where in the material that answer comes from. If I ask about something not in the material, it tells me honestly instead of making something up. It keeps track of which topics I'm weak on, and I can tell it to drill just those."
+> "I upload a document (PDF, DOCX, TXT, MD…), paste my notes, or give a web page URL. The tutor reads it, shows me the topics it found, and asks me questions that actually test understanding (not just recall). I answer in my own words, in my chosen language. It tells me what I got right, what I missed, and shows me exactly where in the material that answer comes from. If I ask about something not in the material, it tells me honestly instead of making something up. It keeps track of which topics I'm weak on, and I can tell it to drill just those."
 
 ## 4. Core features (MVP — all 6 are must-have per the brief)
 
-1. **Upload/paste material** — PDF upload and pasted plain text, at minimum (web page URL is a stretch add if time allows, same pipeline). Material is processed into a visible topic list the learner can see before starting.
+1. **Upload/paste material** — document upload (PDF, DOCX, DOC, TXT, MD and other text files) and pasted plain text, at minimum (web page URL is a stretch add if time allows, same pipeline). Material is processed into a visible topic list the learner can see before starting.
 2. **Understanding-level questions** — generated per topic, explicitly avoiding pure recall: "why does X happen", "what would happen if Y changed", "explain Z in your own words", "spot the mistake in this statement". Prompted explicitly to only draw on the retrieved material.
 3. **Free-text answer marking** — learner types an answer; the system returns a score, what was right, what was missing, and a direct quote/page (or section) reference from the material backing the marking.
 4. **Weak-topics view** — a visible per-topic score/status that updates immediately after each answer, plus a "practise my weak topics" mode that pulls questions only from topics currently flagged weak.
@@ -28,7 +28,7 @@ A learner (student, or anyone self-studying from a specific document) who has on
 ## 4b. Bonus feature (one, deliberately scoped)
 
 **Spoken answers (speech-to-text)** — the learner can answer a question by voice instead of typing. Audio is sent to Groq's Whisper API (free tier, fast) for transcription, and the resulting text is fed into the exact same marking pipeline as a typed answer (section 5) — no separate code path for marking. This is scoped narrowly on purpose:
-- It only applies to *answering* questions, not to uploading material — material ingestion stays PDF/pasted text (+ web page stretch) only, per the brief's actual material-type list.
+- It only applies to *answering* questions, not to uploading material — material ingestion stays document upload/pasted text (+ web page stretch) only, per the brief's actual material-type list.
 - UX: recording transcribes live into the same answer text box the learner would otherwise type into (same pattern as Claude's own voice-to-text input) — the learner can review and edit the transcribed text before submitting, rather than submitting a raw transcript blind.
 - Fallback: if transcription confidence is low or fails, show whatever partial transcript exists (or a clear error) in that same editable box, rather than silently marking a possibly-wrong transcription as their answer.
 - This is the only bonus feature attempted — adaptive difficulty, OCR/handwritten notes, and spaced repetition stay out of scope (section 8), so the 6 must-haves don't lose time to it.
@@ -38,7 +38,7 @@ A learner (student, or anyone self-studying from a specific document) who has on
 This is the part the whole product lives or dies on, so it's spelled out explicitly rather than left as "call an LLM."
 
 **Ingestion**
-- PDF: extract text with page numbers preserved (e.g. `pdf-parse` or `unpdf` in Node, or PyMuPDF if the backend is Python) — page numbers are required later for citations.
+- Documents: extract text with location metadata preserved. PDF keeps page numbers (`unpdf`); DOCX uses `mammoth`; legacy DOC uses `word-extractor`; TXT/MD/CSV/JSON/XML/HTML/RTF/etc. are decoded as UTF-8 text. Page numbers are required later for PDF citations; other formats are cited by section index.
 - Plain text: used as-is, split into logical sections (paragraph/heading-based) since there's no page concept — cite by section/line range instead.
 - Web page (stretch): strip HTML to readable text (e.g. Mozilla Readability or a simple scraper), cite by section heading since there's no page number either.
 
@@ -71,7 +71,7 @@ This is the part the whole product lives or dies on, so it's spelled out explici
 
 ## 7. Fallback / error-handling plan
 
-- **PDF text extraction fails or produces garbage** (scanned image-only PDF, broken encoding): tell the learner plainly that the file couldn't be read as text and ask for a text-based PDF or pasted notes instead, rather than silently generating topics from nothing.
+- **Document text extraction fails or produces garbage** (scanned image-only PDF, unsupported binary, broken encoding): tell the learner plainly that the file couldn't be read as text and ask for a text-based PDF, DOCX/DOC, TXT/MD file or pasted notes instead, rather than silently generating topics from nothing.
 - **Retrieval finds nothing relevant for a learner's free-form question**: return the "not covered in your material" message (section 5) — this is a designed behavior, not an error state.
 - **Topic extraction returns too few/degenerate topics** (very short material): show whatever was found rather than forcing a fixed topic count.
 - **Marking call returns a malformed/missing citation** (structured-output parsing failure): retry once with the same chunk context; if it still fails, show the score without inventing a quote rather than fabricating a citation.
@@ -88,7 +88,7 @@ This is the part the whole product lives or dies on, so it's spelled out explici
 - **LLM + embeddings**: Gemini API free tier — chosen specifically because it reads PDFs natively (useful as a sanity-check path) and because using one provider for both generation and embeddings keeps integration risk low within 48 hours.
 - **Speech-to-text (bonus, section 4b)**: Groq's Whisper API (free tier, fast) — a second provider, but isolated to one feature (transcribing a spoken answer into text before it hits the normal marking pipeline), so it doesn't add integration risk to the core grounding flow.
 - **Vector storage**: plain in-memory array + cosine similarity per session (see section 5 rationale) — not Chroma, to avoid standing up a separate persistent service inside a serverless deploy.
-- **PDF parsing**: `pdf-parse` / `unpdf` (Node) for text + page numbers.
+- **Document parsing**: `unpdf` for PDF text + page numbers; `mammoth` for DOCX; `word-extractor` for legacy DOC; UTF-8 decoding for plain-text formats.
 - **Storage**: ephemeral, per-session, server-side (keyed by a session token in a cookie or client-held ID) — no database required for MVP since there's no cross-session persistence.
 - **Auth**: none — anonymous single-session, consistent with the earlier decision.
 
@@ -97,7 +97,7 @@ This is the part the whole product lives or dies on, so it's spelled out explici
 | Judge test | Feature(s) exercised |
 |---|---|
 | 1. Upload README's sample doc, answer 5 questions (some well, some badly) | #1 ingestion, #2 question generation, #3 marking |
-| 2. Upload their own 10–20pg PDF, check questions are about it | #1, #2 — tests grounding/retrieval holds on unseen material |
+| 2. Upload their own 10–20pg document, check questions are about it | #1, #2 — tests grounding/retrieval holds on unseen material |
 | 3. Ask something not in the document | #5 — out-of-material honesty |
 | 4. Switch language, check questions/feedback follow | #6 — language parameterization |
 | 5. Answer two questions on the same topic wrongly, check weak-topics view changes | #4 — weak-topic tracking |
@@ -106,7 +106,7 @@ Each of these should be manually walked through before submission, not just assu
 
 ## 11. Success criteria for the hackathon submission
 
-- Live link where a judge can upload a PDF (their own or the README's sample), get a topic list, answer questions, see marking with citations, see weak topics update, switch language, and get an honest "not covered" response — all without login.
+- Live link where a judge can upload a document (PDF/DOCX/DOC/TXT/MD, their own or the README's sample), get a topic list, answer questions, see marking with citations, see weak topics update, switch language, and get an honest "not covered" response — all without login.
 - README includes the sample document to test with, run-locally steps, and exactly how AI/retrieval is used.
-- Demo video (≤3 min) shows the problem, a live walkthrough of upload → questions → marking-with-citation → weak topics → an out-of-material question → a language switch, if time in the 3 minutes allows prioritizing grounding and citations as the most distinctive part.
+- Demo video (≤3 min) shows the problem, a live walkthrough of document upload → questions → marking-with-citation → weak topics → an out-of-material question → a language switch, if time in the 3 minutes allows prioritizing grounding and citations as the most distinctive part.
 - The 5 judge tests in section 10 all pass before submitting.
