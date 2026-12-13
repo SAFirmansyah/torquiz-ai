@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import type {
   AnswerResponse,
   Language,
@@ -431,12 +432,13 @@ export default function Home() {
       <header className="border-b border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/80">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <span
-              aria-hidden
-              className="flex size-9 items-center justify-center rounded-2xl bg-indigo-600 text-sm font-bold text-white"
-            >
-              T
-            </span>
+            <Image
+              src="/icon.jpeg"
+              alt=""
+              width={36}
+              height={36}
+              className="size-9 rounded-2xl object-cover"
+            />
             <div>
               <p className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
                 Torquiz AI

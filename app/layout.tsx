@@ -15,6 +15,9 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Torquiz AI",
   description: "A grounded AI tutor for your study material.",
+  icons: {
+    icon: "/icon.jpeg?brand=torquiz",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
