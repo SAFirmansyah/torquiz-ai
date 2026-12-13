@@ -77,17 +77,17 @@ function withSessionCookie(response: Response, sessionId: string, request: Reque
 ## 3. Request flows
 
 ### 3.1 Upload material
-1. Learner uploads a document (PDF, DOCX, DOC, TXT, MD, …), one or more photos/scans of notes, pastes text, or submits a web page URL — may provide a material name and selects language.
-2. `POST /api/material` (or `POST /api/material/url` for the URL path): `await getOrCreateSession()` → dispatch extraction by source type —
+1. Learner uploads a document (PDF, DOCX, DOC, TXT, MD, …), one or more photos/scans of notes, or pastes text — may provide a material name and selects language.
+2. `POST /api/material`: `await getOrCreateSession()` → dispatch extraction by source type —
    - PDF → `lib/pdf.ts`
    - DOCX/DOC/plain-text family → `lib/document.ts`
    - Image(s) → `lib/ocr.ts`: each image sent to a vision-capable Gemini generation call with a transcription instruction ("transcribe exactly what is written, preserving structure; output only the transcribed text"); each image's result becomes one "page" of text in upload order (FR1.9)
-   - URL → `lib/webpage.ts`: fetch the page, strip to readable text (Readability-style extraction), discard navigation/boilerplate
 
    Then, regardless of source: chunk (~300–500 tokens) → embed each chunk via Gemini embeddings (batched — NFR3) → run one topic-extraction LLM call over the chunk set → create a new material ID and append its summary to the session index → `await saveMaterial(session, material)`.
 3. Response includes the new `materialId` and topic list. The material becomes active, but existing materials and their quiz history remain unchanged.
-4. Failure paths: extraction yields empty/garbage text → return a typed error (`{ error: "unreadable" }`) → UI shows FR-Fallback1 message, no topics rendered, no save needed since nothing changed. Image-specific: an empty/mostly-garbled transcription is treated the same way per-image (FR-Fallback7) — in a multi-image upload, successfully-transcribed images still proceed to chunking. URL-specific: an unreachable URL, timeout, or non-article response fails the same way (FR-Fallback8).
-5. `GET /api/material` returns the library index; `GET /api/material?materialId=...` returns one material's topics and quiz history. `PATCH /api/material { materialId }` persists the active selection.
+4. Failure paths: extraction yields empty/garbage text → return a typed error (`{ error: "unreadable" }`) → UI shows FR-Fallback1 message, no topics rendered, no save needed since nothing changed. Image-specific: an empty/mostly-garbled transcription is treated the same way per-image (FR-Fallback7) — in a multi-image upload, successfully-transcribed images still proceed to chunking.
+5. URL ingestion is deferred: `POST /api/material/url` returns `410 Gone` without fetching the URL or changing session state. The extractor is retained but inactive; previously stored URL materials remain readable.
+6. `GET /api/material` returns the library index; `GET /api/material?materialId=...` returns one material's topics and quiz history. `PATCH /api/material { materialId }` persists the active selection.
 
 ### 3.2 Ask for a question (now batched — FR2.1)
 1. Learner picks a topic (or "practise weak topics" mode, which internally restricts to topics with `status === "weak"`).
@@ -126,7 +126,7 @@ Generation and marking prompts are parameterized by `{language}` (English, Indon
 ## 5. UI screens / component breakdown
 
 1. **Material library** — lists every upload in the session, lets the learner switch active material, add another, or delete only the selected material. Each entry keeps its own topics and quiz history.
-2. **Upload screen** — file picker for one document or up to 10 JPEG/PNG photos (20 MB each, 50 MB total). Photos are optimized client-side to fit within the 4 MB server request limit. The screen also has a paste-text textarea and URL tab; each successful upload creates a new material rather than replacing an existing one.
+2. **Upload screen** — file picker for one document or up to 10 JPEG/PNG photos (20 MB each, 50 MB total). Photos are optimized client-side to fit within the 4 MB server request limit. The screen also has a paste-text textarea; each successful upload creates a new material rather than replacing an existing one. URL ingestion is currently disabled pending testing.
 3. **Topic overview** — list of topics from the active material, each showing `status` (unseen/ok/weak) as a badge. Entry point to "start a topic" or "practise weak topics".
 4. **Question/Answer screen** — question text, a progress indicator, answer text box, submit button, and mic button. All requests carry the active `materialId`.
 5. **Feedback panel** — appears after submission: score, right/missing text, citation block (quoted text + page/section reference) — shown inline, not a separate navigation.
@@ -166,7 +166,7 @@ State management: React state/context at the page level is sufficient (no need f
   pdf.ts                  (PDF text + page extraction)
   document.ts             (DOCX/DOC/plain-text extraction dispatch)
   ocr.ts                  (image transcription via Gemini vision — new)
-  webpage.ts              (URL fetch + readable-text extraction — new)
+  webpage.ts              (deprecated URL extractor, retained but inactive)
 /types
   index.ts                (Session, Chunk, Topic, Question, Attempt — from requirements.md section 3)
 README.md
@@ -194,4 +194,4 @@ README.md
 - **Upstash free-tier quota (500K commands/month) is not expected to be a real constraint** at this app's scale (a handful of sessions, a few reads/writes per request) — Gemini's 15 RPM remains the binding constraint in the system, not Redis.
 - **OCR adds generation calls that compete with the same 15 RPM budget.** A multi-image upload (e.g. 5 photographed pages) costs 5 generation calls just for transcription, before topic extraction even runs — issue these serially like everything else, and be aware a large multi-image upload could meaningfully eat into the RPD budget faster than a single PDF upload would.
 - **OCR model preflight passed.** One genuine handwritten-note photo was accepted by `gemini-3.5-flash-lite` and returned a substantial transcription. Multi-image quality and unreadable-image fallback still need the Track A self-test.
-- **OCR quality is the one genuinely unpredictable part of this build.** Unlike every other input path (PDF, DOCX, plain text, web pages), handwriting legibility varies widely; see tasks.md's self-test step and omit the feature from a demo if real-image results are unreliable.
+- **OCR quality is the one genuinely unpredictable part of this build.** Unlike every other supported input path (PDF, DOCX, plain text), handwriting legibility varies widely; see tasks.md's self-test step and omit the feature from a demo if real-image results are unreliable.

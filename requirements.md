@@ -9,8 +9,8 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 ### FR1 — Material ingestion
 - FR1.1: Learner can upload a document file (drag-drop or file picker): PDF, DOCX, legacy DOC, and plain-text formats such as TXT, MD, CSV, TSV, JSON, XML, HTML, RTF, YAML, TEX, SRT or VTT.
 - FR1.2: Learner can paste plain text into a textarea instead of uploading.
-- FR1.3: Learner can submit a web page URL; server fetches the page and extracts readable text (promoted from stretch to committed — now actively being built).
-- FR1.4: On ingestion, server extracts text with location metadata — page number for PDF, paragraph/section index for DOCX/DOC/plain-text files, pasted text and web pages; image index for photographed/scanned notes (FR1.9).
+- FR1.3 (deferred): URL-based material ingestion is disabled pending testing. The upload UI has no URL option, and `POST /api/material/url` returns `410 Gone` without fetching the URL. Existing URL-sourced materials remain readable.
+- FR1.4: On ingestion, server extracts text with location metadata — page number for PDF, paragraph/section index for DOCX/DOC/plain-text files and pasted text; image index for photographed/scanned notes (FR1.9).
 - FR1.5: Server chunks extracted text (~300–500 tokens/chunk) and embeds each chunk, storing vectors + location metadata in the session store (Redis-backed via Upstash — see design-doc.md section 2).
 - FR1.6: Server runs one topic-extraction LLM call over the chunked material and returns a topic list, each topic linked to its supporting chunk ID(s).
 - FR1.7: Topic list is displayed to the learner before any questions start (satisfies "processed into topics the learner can see").
@@ -87,7 +87,7 @@ Session {
 MaterialSummary {
   materialId: string
   name: string
-  sourceType: "pdf" | "text" | "url" | "image"
+  sourceType: "pdf" | "text" | "url" | "image" // url is retained for existing materials only
   createdAt: string
   chunkCount: number
   topicCount: number
@@ -97,7 +97,7 @@ Material {
   id: string
   name: string
   createdAt: string
-  sourceType: "pdf" | "text" | "url" | "image"
+  sourceType: "pdf" | "text" | "url" | "image" // url is retained for existing materials only
   rawText: string
   chunks: Chunk[]
   topics: Topic[]
@@ -152,7 +152,7 @@ Attempt {
 
 - `GET /api/material` — returns the material library and active material ID; `GET /api/material?materialId=...` returns one material's topics/questions/attempts.
 - `POST /api/material` — upload a document, image(s), or plain text (optional `name`) → creates a new independent material and returns its ID and topics.
-- `POST /api/material/url` — submit a web page URL (optional `name`) → creates a new independent material (FR1.3).
+- `POST /api/material/url` — deprecated; returns `410 Gone` and does not fetch or ingest the submitted URL (FR1.3).
 - `PATCH /api/material` — body `{ materialId }` → selects the active material.
 - `DELETE /api/material?materialId=...` — deletes only the selected material and its tutoring history (FR8).
 - `POST /api/question` — body `{ materialId, topicId?, mode }` → returns a batch of up to 5 questions scoped to that material.
@@ -170,7 +170,7 @@ Attempt {
 - FR-Fallback5: Voice transcription fails/returns empty → text box shows a clear inline message, learner can still type.
 - FR-Fallback6: A batch generation call returns fewer than 5 valid questions (e.g. short material, partial parse failure) → serve whatever was returned rather than blocking or retrying indefinitely; only treat it as a hard failure if the batch comes back completely empty.
 - FR-Fallback7: An uploaded photo's OCR transcription is empty, mostly garbled, or fails → show "couldn't read this clearly, try a clearer photo or paste your notes" for that image and do not proceed to topic extraction on it; if other images in the same multi-image upload transcribed successfully, proceed using those rather than failing the whole upload (FR1.10).
-- FR-Fallback8: A submitted URL is unreachable, times out, or returns non-article content (e.g. a login wall, a non-HTML file) → show "couldn't read that page, try pasting the text directly" and do not proceed to topic extraction.
+- FR-Fallback8: URL ingestion is deferred; requests to `POST /api/material/url` return `410 Gone` without attempting a fetch or modifying the session.
 
 ## 6. Acceptance criteria (tie back to the 5 official judge tests)
 
@@ -182,4 +182,4 @@ Attempt {
 
 All six must pass as a manual pre-submission checklist, not just be "implemented in code." Run this checklist against the **deployed Vercel link**, not just localhost — see design-doc.md section 7.
 
-**Bonus-path checks (not part of the official 5, but worth a manual pass before submitting)**: upload a real photo of handwritten notes and confirm it produces sensible topics/questions (FR1.9/FR1.10); submit a real web page URL and confirm the same (FR1.3/FR-Fallback8). If either behaves unreliably under real testing, it's better to quietly leave that input option out of the demo video than to show a bonus feature failing on camera.
+**Bonus-path checks (not part of the official 5, but worth a manual pass before submitting)**: upload a real photo of handwritten notes and confirm it produces sensible topics/questions (FR1.9/FR1.10). URL ingestion is deferred and is not part of this checklist.

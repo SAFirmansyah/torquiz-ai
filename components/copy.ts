@@ -9,10 +9,9 @@ const en = {
   materialNameLabel: "Name this material (optional)",
   materialNamePlaceholder: "e.g. Biology chapter 3",
   uploadHint:
-    "Upload a document, paste your notes, or add a web page. We split it into topics you can practise.",
+    "Upload a document or paste your notes. We split them into topics you can practise.",
   tabFile: "Upload document",
   tabText: "Paste text",
-  tabUrl: "Web page",
   dropTitle: "Drag & drop a document or photos here",
   dropHint:
     "PDF, DOCX, DOC, text files, or up to 10 JPEG/PNG photos (20 MB each, 50 MB total; photos are optimized before upload)",
@@ -22,15 +21,13 @@ const en = {
   tooManyFiles: "Upload no more than 10 files at a time.",
   pasteLabel: "Paste your notes or an article",
   pastePlaceholder: "Paste text here…",
-  urlLabel: "Web page URL",
-  urlPlaceholder: "https://example.com/article",
-  invalidUrl: "Enter a valid HTTP or HTTPS web page URL.",
   urlUnreadable:
     "Couldn't read that page. Try pasting the text directly.",
   sourceUrl: "Web page",
   sourceImage: "Photo notes",
   languageLabel: "Language",
-  materialRequired: "Add a document, paste text, or enter a web page URL first.",
+  materialRequired: "Add a document or paste text first.",
+  urlUploadDeprecated: "URL-based material uploads are currently disabled.",
   fileTooLarge: "Documents must be 4 MB or smaller.",
   photoSizeLimit: "Photos can be up to 20 MB each and 50 MB total.",
   photoCompressionFailed:
@@ -116,10 +113,9 @@ const id: Copy = {
   materialNameLabel: "Beri nama materi ini (opsional)",
   materialNamePlaceholder: "mis. Bab 3 biologi",
   uploadHint:
-    "Unggah dokumen, tempel catatan, atau tambahkan halaman web. Kami membaginya menjadi topik yang bisa kamu latih.",
+    "Unggah dokumen atau tempel catatanmu. Kami membaginya menjadi topik yang bisa kamu latih.",
   tabFile: "Unggah dokumen",
   tabText: "Tempel teks",
-  tabUrl: "Halaman web",
   dropTitle: "Tarik & lepas dokumen atau foto di sini",
   dropHint:
     "PDF, DOCX, DOC, file teks, atau maksimal 10 foto JPEG/PNG (20 MB per foto, total 50 MB; foto dioptimalkan sebelum diunggah)",
@@ -129,15 +125,13 @@ const id: Copy = {
   tooManyFiles: "Unggah maksimal 10 file sekaligus.",
   pasteLabel: "Tempel catatan atau artikel",
   pastePlaceholder: "Tempel teks di sini…",
-  urlLabel: "URL halaman web",
-  urlPlaceholder: "https://contoh.com/artikel",
-  invalidUrl: "Masukkan URL halaman web HTTP atau HTTPS yang valid.",
   urlUnreadable:
     "Halaman itu tidak dapat dibaca. Coba tempel teksnya secara langsung.",
   sourceUrl: "Halaman web",
   sourceImage: "Catatan foto",
   languageLabel: "Bahasa",
-  materialRequired: "Tambahkan dokumen, tempel teks, atau masukkan URL halaman web dulu.",
+  materialRequired: "Tambahkan dokumen atau tempel teks dulu.",
+  urlUploadDeprecated: "Unggah materi melalui URL sedang dinonaktifkan.",
   fileTooLarge: "Ukuran dokumen maksimal 4 MB.",
   photoSizeLimit: "Foto maksimal 20 MB per foto dan total 50 MB.",
   photoCompressionFailed:
@@ -221,10 +215,9 @@ const ms: Copy = {
   materialNameLabel: "Namakan bahan ini (pilihan)",
   materialNamePlaceholder: "cth. Bab 3 Biologi",
   uploadHint:
-    "Muat naik dokumen, tampal nota atau tambah halaman web. Kami membahagikannya kepada topik untuk latihan.",
+    "Muat naik dokumen atau tampal nota anda. Kami membahagikannya kepada topik untuk latihan.",
   tabFile: "Muat naik dokumen",
   tabText: "Tampal teks",
-  tabUrl: "Halaman web",
   dropTitle: "Seret dan lepaskan dokumen atau foto di sini",
   dropHint:
     "PDF, DOCX, DOC, fail teks atau sehingga 10 foto JPEG/PNG (20 MB setiap satu, jumlah 50 MB; foto dioptimumkan sebelum dimuat naik)",
@@ -234,14 +227,12 @@ const ms: Copy = {
   tooManyFiles: "Muat naik maksimum 10 fail sekali gus.",
   pasteLabel: "Tampal nota atau artikel anda",
   pastePlaceholder: "Tampal teks di sini…",
-  urlLabel: "URL halaman web",
-  urlPlaceholder: "https://contoh.com/artikel",
-  invalidUrl: "Masukkan URL halaman web HTTP atau HTTPS yang sah.",
   urlUnreadable: "Halaman itu tidak dapat dibaca. Cuba tampal teksnya terus.",
   sourceUrl: "Halaman web",
   sourceImage: "Nota foto",
   languageLabel: "Bahasa",
-  materialRequired: "Tambah dokumen, tampal teks atau masukkan URL halaman web dahulu.",
+  materialRequired: "Tambah dokumen atau tampal teks dahulu.",
+  urlUploadDeprecated: "Muat naik bahan melalui URL sedang dinyahaktifkan.",
   fileTooLarge: "Saiz dokumen mestilah 4 MB atau kurang.",
   photoSizeLimit: "Foto boleh sehingga 20 MB setiap satu dan 50 MB jumlahnya.",
   photoCompressionFailed:
@@ -325,10 +316,9 @@ const hi: Copy = {
   materialNameLabel: "इस सामग्री का नाम दें (वैकल्पिक)",
   materialNamePlaceholder: "जैसे, जीवविज्ञान अध्याय 3",
   uploadHint:
-    "दस्तावेज़ अपलोड करें, अपने नोट्स पेस्ट करें या वेब पेज जोड़ें। हम इसे अभ्यास के लिए विषयों में बाँटेंगे।",
+    "दस्तावेज़ अपलोड करें या अपने नोट्स पेस्ट करें। हम इन्हें अभ्यास के लिए विषयों में बाँटेंगे।",
   tabFile: "दस्तावेज़ अपलोड करें",
   tabText: "टेक्स्ट पेस्ट करें",
-  tabUrl: "वेब पेज",
   dropTitle: "दस्तावेज़ या फ़ोटो यहाँ खींचकर छोड़ें",
   dropHint:
     "PDF, DOCX, DOC, टेक्स्ट फ़ाइलें या अधिकतम 10 JPEG/PNG फ़ोटो (प्रत्येक 20 MB, कुल 50 MB; अपलोड से पहले फ़ोटो अनुकूलित की जाती हैं)",
@@ -338,14 +328,12 @@ const hi: Copy = {
   tooManyFiles: "एक बार में अधिकतम 10 फ़ाइलें अपलोड करें।",
   pasteLabel: "अपने नोट्स या लेख पेस्ट करें",
   pastePlaceholder: "यहाँ टेक्स्ट पेस्ट करें…",
-  urlLabel: "वेब पेज URL",
-  urlPlaceholder: "https://example.com/article",
-  invalidUrl: "मान्य HTTP या HTTPS वेब पेज URL दर्ज करें।",
   urlUnreadable: "यह पेज पढ़ा नहीं जा सका। टेक्स्ट सीधे पेस्ट करके देखें।",
   sourceUrl: "वेब पेज",
   sourceImage: "फ़ोटो नोट्स",
   languageLabel: "भाषा",
-  materialRequired: "पहले कोई दस्तावेज़ जोड़ें, टेक्स्ट पेस्ट करें या वेब पेज URL दर्ज करें।",
+  materialRequired: "पहले कोई दस्तावेज़ जोड़ें या टेक्स्ट पेस्ट करें।",
+  urlUploadDeprecated: "URL से सामग्री अपलोड करना अभी बंद है।",
   fileTooLarge: "दस्तावेज़ 4 MB या उससे छोटा होना चाहिए।",
   photoSizeLimit: "हर फ़ोटो अधिकतम 20 MB और कुल 50 MB तक हो सकती है।",
   photoCompressionFailed:
@@ -429,10 +417,9 @@ const zhCN: Copy = {
   materialNameLabel: "为资料命名（可选）",
   materialNamePlaceholder: "例如：生物学第三章",
   uploadHint:
-    "上传文档、粘贴笔记或添加网页。我们会将内容划分为可练习的主题。",
+    "上传文档或粘贴笔记。我们会将内容划分为可练习的主题。",
   tabFile: "上传文档",
   tabText: "粘贴文本",
-  tabUrl: "网页",
   dropTitle: "将文档或照片拖放到此处",
   dropHint:
     "PDF、DOCX、DOC、文本文件，或最多 10 张 JPEG/PNG 照片（每张 20 MB，总计 50 MB；上传前会优化照片）",
@@ -442,14 +429,12 @@ const zhCN: Copy = {
   tooManyFiles: "一次最多上传 10 个文件。",
   pasteLabel: "粘贴笔记或文章",
   pastePlaceholder: "在此粘贴文本…",
-  urlLabel: "网页 URL",
-  urlPlaceholder: "https://example.com/article",
-  invalidUrl: "请输入有效的 HTTP 或 HTTPS 网页 URL。",
   urlUnreadable: "无法读取该网页。请尝试直接粘贴文本。",
   sourceUrl: "网页",
   sourceImage: "照片笔记",
   languageLabel: "语言",
-  materialRequired: "请先添加文档、粘贴文本或输入网页 URL。",
+  materialRequired: "请先添加文档或粘贴文本。",
+  urlUploadDeprecated: "目前已停用通过 URL 上传资料。",
   fileTooLarge: "文档大小必须不超过 4 MB。",
   photoSizeLimit: "每张照片最多 20 MB，总大小最多 50 MB。",
   photoCompressionFailed:
@@ -531,10 +516,9 @@ const th: Copy = {
   materialNameLabel: "ตั้งชื่อเอกสารนี้ (ไม่บังคับ)",
   materialNamePlaceholder: "เช่น บทที่ 3 ชีววิทยา",
   uploadHint:
-    "อัปโหลดเอกสาร วางบันทึก หรือเพิ่มหน้าเว็บ เราจะแบ่งเนื้อหาเป็นหัวข้อสำหรับฝึกฝน",
+    "อัปโหลดเอกสารหรือวางบันทึกของคุณ เราจะแบ่งเนื้อหาเป็นหัวข้อสำหรับฝึกฝน",
   tabFile: "อัปโหลดเอกสาร",
   tabText: "วางข้อความ",
-  tabUrl: "หน้าเว็บ",
   dropTitle: "ลากและวางเอกสารหรือรูปภาพที่นี่",
   dropHint:
     "PDF, DOCX, DOC, ไฟล์ข้อความ หรือรูป JPEG/PNG สูงสุด 10 รูป (รูปละ 20 MB รวม 50 MB; ระบบจะปรับขนาดรูปก่อนอัปโหลด)",
@@ -544,14 +528,12 @@ const th: Copy = {
   tooManyFiles: "อัปโหลดได้ครั้งละไม่เกิน 10 ไฟล์",
   pasteLabel: "วางบันทึกหรือบทความของคุณ",
   pastePlaceholder: "วางข้อความที่นี่…",
-  urlLabel: "URL ของหน้าเว็บ",
-  urlPlaceholder: "https://example.com/article",
-  invalidUrl: "ป้อน URL หน้าเว็บ HTTP หรือ HTTPS ที่ถูกต้อง",
   urlUnreadable: "อ่านหน้านี้ไม่ได้ ลองวางข้อความโดยตรง",
   sourceUrl: "หน้าเว็บ",
   sourceImage: "บันทึกจากรูปภาพ",
   languageLabel: "ภาษา",
-  materialRequired: "เพิ่มเอกสาร วางข้อความ หรือป้อน URL หน้าเว็บก่อน",
+  materialRequired: "เพิ่มเอกสารหรือวางข้อความก่อน",
+  urlUploadDeprecated: "ปิดการอัปโหลดเอกสารผ่าน URL ไว้ชั่วคราว",
   fileTooLarge: "เอกสารต้องมีขนาดไม่เกิน 4 MB",
   photoSizeLimit: "รูปภาพมีขนาดได้สูงสุดรูปละ 20 MB และรวม 50 MB",
   photoCompressionFailed:
@@ -633,10 +615,9 @@ const vi: Copy = {
   materialNameLabel: "Đặt tên tài liệu này (không bắt buộc)",
   materialNamePlaceholder: "ví dụ: Chương 3 Sinh học",
   uploadHint:
-    "Tải tài liệu lên, dán ghi chú hoặc thêm trang web. Chúng tôi sẽ chia nội dung thành các chủ đề để bạn luyện tập.",
+    "Tải tài liệu lên hoặc dán ghi chú của bạn. Chúng tôi sẽ chia nội dung thành các chủ đề để bạn luyện tập.",
   tabFile: "Tải tài liệu lên",
   tabText: "Dán văn bản",
-  tabUrl: "Trang web",
   dropTitle: "Kéo và thả tài liệu hoặc ảnh vào đây",
   dropHint:
     "PDF, DOCX, DOC, tệp văn bản hoặc tối đa 10 ảnh JPEG/PNG (20 MB mỗi ảnh, tổng 50 MB; ảnh được tối ưu trước khi tải lên)",
@@ -646,14 +627,12 @@ const vi: Copy = {
   tooManyFiles: "Mỗi lần chỉ tải lên tối đa 10 tệp.",
   pasteLabel: "Dán ghi chú hoặc bài viết của bạn",
   pastePlaceholder: "Dán văn bản vào đây…",
-  urlLabel: "URL trang web",
-  urlPlaceholder: "https://example.com/article",
-  invalidUrl: "Nhập URL trang web HTTP hoặc HTTPS hợp lệ.",
   urlUnreadable: "Không thể đọc trang đó. Hãy thử dán trực tiếp văn bản.",
   sourceUrl: "Trang web",
   sourceImage: "Ghi chú từ ảnh",
   languageLabel: "Ngôn ngữ",
-  materialRequired: "Trước tiên, hãy thêm tài liệu, dán văn bản hoặc nhập URL trang web.",
+  materialRequired: "Trước tiên, hãy thêm tài liệu hoặc dán văn bản.",
+  urlUploadDeprecated: "Tính năng tải tài liệu qua URL hiện đã bị tắt.",
   fileTooLarge: "Tài liệu phải có kích thước tối đa 4 MB.",
   photoSizeLimit: "Mỗi ảnh tối đa 20 MB và tổng dung lượng tối đa 50 MB.",
   photoCompressionFailed:
@@ -736,10 +715,9 @@ const tl: Copy = {
   materialNameLabel: "Pangalan ng materyal (opsyonal)",
   materialNamePlaceholder: "hal. Kabanata 3 ng Biology",
   uploadHint:
-    "Mag-upload ng dokumento, i-paste ang iyong mga tala, o magdagdag ng web page. Hahatiin namin ito sa mga paksang puwede mong pag-aralan.",
+    "Mag-upload ng dokumento o i-paste ang iyong mga tala. Hahatiin namin ito sa mga paksang puwede mong pag-aralan.",
   tabFile: "Mag-upload ng dokumento",
   tabText: "I-paste ang teksto",
-  tabUrl: "Web page",
   dropTitle: "I-drag at i-drop dito ang dokumento o mga larawan",
   dropHint:
     "PDF, DOCX, DOC, mga text file, o hanggang 10 JPEG/PNG na larawan (20 MB bawat isa, 50 MB lahat; ino-optimize ang mga larawan bago i-upload)",
@@ -749,14 +727,12 @@ const tl: Copy = {
   tooManyFiles: "Mag-upload ng hanggang 10 file lang sa bawat pagkakataon.",
   pasteLabel: "I-paste ang iyong mga tala o artikulo",
   pastePlaceholder: "I-paste ang teksto rito…",
-  urlLabel: "URL ng web page",
-  urlPlaceholder: "https://example.com/article",
-  invalidUrl: "Maglagay ng wastong HTTP o HTTPS na URL ng web page.",
   urlUnreadable: "Hindi mabasa ang page na iyon. Subukang direktang i-paste ang teksto.",
   sourceUrl: "Web page",
   sourceImage: "Mga tala mula sa larawan",
   languageLabel: "Wika",
-  materialRequired: "Magdagdag muna ng dokumento, mag-paste ng teksto, o maglagay ng URL.",
+  materialRequired: "Magdagdag muna ng dokumento o mag-paste ng teksto.",
+  urlUploadDeprecated: "Pansamantalang hindi pinapagana ang pag-upload ng materyal gamit ang URL.",
   fileTooLarge: "Dapat 4 MB o mas maliit ang dokumento.",
   photoSizeLimit: "Hanggang 20 MB bawat larawan at 50 MB ang kabuuan.",
   photoCompressionFailed:
@@ -853,6 +829,8 @@ export function errorMessage(error: unknown, copy: Copy): string {
         return copy.unreadable;
       case "url_unreadable":
         return copy.urlUnreadable;
+      case "deprecated":
+        return copy.urlUploadDeprecated;
       case "image_unreadable":
         return copy.imageUnreadable;
       case "file_too_large":

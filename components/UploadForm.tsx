@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import type { Language, MaterialResponse } from "@/types";
-import { postForm, postJson } from "./api";
+import { postForm } from "./api";
 import { COPY, errorMessage } from "./copy";
 import {
   MAX_SOURCE_PHOTO_BYTES,
@@ -18,7 +18,7 @@ interface UploadFormProps {
   disabled?: boolean;
 }
 
-type UploadMode = "file" | "text" | "url";
+type UploadMode = "file" | "text";
 
 // TODO(user): keep in sync with Vercel's serverless request-body limit.
 const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
@@ -49,7 +49,6 @@ export default function UploadForm({
   const [files, setFiles] = useState<File[]>([]);
   const [materialName, setMaterialName] = useState("");
   const [text, setText] = useState("");
-  const [url, setUrl] = useState("");
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [preparingPhotos, setPreparingPhotos] = useState(false);
@@ -104,26 +103,12 @@ export default function UploadForm({
     event.preventDefault();
     if (submitting || disabled) return;
 
-    if (mode === "url") {
-      let parsedUrl: URL;
-      try {
-        parsedUrl = new URL(url.trim());
-      } catch {
-        setError(copy.invalidUrl);
-        return;
-      }
-      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-        setError(copy.invalidUrl);
-        return;
-      }
-    }
-
     if (mode === "file") {
       if (files.length === 0) {
         setError(copy.materialRequired);
         return;
       }
-    } else if (mode === "text") {
+    } else {
       if (text.trim().length === 0) {
         setError(copy.materialRequired);
         return;
@@ -135,13 +120,7 @@ export default function UploadForm({
     setError(null);
     try {
       let result: MaterialResponse;
-      if (mode === "url") {
-        result = await postJson<MaterialResponse>("/api/material/url", {
-          url: url.trim(),
-          language,
-          name: materialName.trim(),
-        });
-      } else if (mode === "text") {
+      if (mode === "text") {
         const form = new FormData();
         form.append("text", text.trim());
         form.append("language", language);
@@ -198,7 +177,6 @@ export default function UploadForm({
           [
             { value: "file", label: copy.tabFile },
             { value: "text", label: copy.tabText },
-            { value: "url", label: copy.tabUrl },
           ] as const
         ).map((tab) => (
           <button
@@ -316,7 +294,7 @@ export default function UploadForm({
               </ul>
             ) : null}
           </div>
-        ) : mode === "text" ? (
+        ) : (
           <div>
             <label
               htmlFor="material-text"
@@ -332,24 +310,6 @@ export default function UploadForm({
               disabled={busy}
               rows={9}
               className="mt-2 w-full resize-y rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm leading-6 text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-            />
-          </div>
-        ) : (
-          <div>
-            <label
-              htmlFor="material-url"
-              className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
-            >
-              {copy.urlLabel}
-            </label>
-            <input
-              id="material-url"
-              type="url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder={copy.urlPlaceholder}
-              disabled={busy}
-              className="mt-2 w-full rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
             />
           </div>
         )}

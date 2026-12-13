@@ -11,6 +11,7 @@ export type Language =
   | "vi"
   | "tl";
 
+/** "url" remains for previously saved materials; new URL ingestion is disabled. */
 export type SourceType = "pdf" | "text" | "url" | "image";
 
 export type AnswerSource = "typed" | "voice";
@@ -163,6 +164,7 @@ export interface ApiError {
     | "rate_limited"
     | "transcription_failed"
     | "bad_request"
+    | "deprecated"
     | "no_weak_topics"
     | "internal";
   message: string;

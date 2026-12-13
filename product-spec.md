@@ -1,10 +1,10 @@
 # Product Spec: Grounded Personal Tutor
 
-> Supersedes the earlier "lecture-to-notes-and-quiz" spec. The official track brief requires a tutor grounded in learner-uploaded study material (documents / pasted notes / web page), not a lecture/meeting summarizer. Documents include PDF, DOCX, legacy DOC, TXT, MD and other text formats. Audio/video transcription (Groq Whisper, chunked transcription) is dropped entirely — it isn't part of this mission.
+> Supersedes the earlier "lecture-to-notes-and-quiz" spec. The official track brief requires a tutor grounded in learner-provided study material (documents / pasted notes), not a lecture/meeting summarizer. Documents include PDF, DOCX, legacy DOC, TXT, MD and other text formats. Audio/video transcription (Groq Whisper, chunked transcription) is dropped entirely — it isn't part of this mission.
 
 ## 1. Problem
 
-A learner has study material (a textbook chapter, lecture notes, a web article) but no way to actively test whether they understood it. Passive rereading doesn't reveal gaps. A generic AI tutor is worse than useless here, because it can answer from its own general knowledge instead of the learner's actual material — teaching them something that isn't on their exam, or isn't even true for their specific source.
+A learner has study material (a textbook chapter or lecture notes) but no way to actively test whether they understood it. Passive rereading doesn't reveal gaps. A generic AI tutor is worse than useless here, because it can answer from its own general knowledge instead of the learner's actual material — teaching them something that isn't on their exam, or isn't even true for their specific source.
 
 **The core problem this product solves is grounding**: every question, every piece of marking, and every explanation must trace back to the learner's uploaded material — never the model's general knowledge.
 
@@ -14,11 +14,11 @@ A learner (student, or anyone self-studying from a specific document) who has on
 
 ## 3. Core user story
 
-> "I upload a document (PDF, DOCX, TXT, MD…), paste my notes, or give a web page URL. The tutor reads it, shows me the topics it found, and asks me questions that actually test understanding (not just recall). I answer in my own words, in my chosen language. It tells me what I got right, what I missed, and shows me exactly where in the material that answer comes from. If I ask about something not in the material, it tells me honestly instead of making something up. It keeps track of which topics I'm weak on, and I can tell it to drill just those."
+> "I upload a document (PDF, DOCX, TXT, MD…) or paste my notes. The tutor reads them, shows me the topics it found, and asks me questions that actually test understanding (not just recall). I answer in my own words, in my chosen language. It tells me what I got right, what I missed, and shows me exactly where in the material that answer comes from. If I ask about something not in the material, it tells me honestly instead of making something up. It keeps track of which topics I'm weak on, and I can tell it to drill just those."
 
 ## 4. Core features (MVP — all 6 are must-have per the brief)
 
-1. **Upload/paste material** — document upload (PDF, DOCX, DOC, TXT, MD and other text files) and pasted plain text, at minimum (web page URL is a stretch add if time allows, same pipeline). Material is processed into a visible topic list the learner can see before starting.
+1. **Upload/paste material** — document upload (PDF, DOCX, DOC, TXT, MD and other text files) and pasted plain text. Material is processed into a visible topic list the learner can see before starting. URL ingestion is deferred pending testing; the upload UI omits it and its API endpoint returns `410 Gone`.
 2. **Understanding-level questions** — generated per topic, explicitly avoiding pure recall: "why does X happen", "what would happen if Y changed", "explain Z in your own words", "spot the mistake in this statement". Prompted explicitly to only draw on the retrieved material.
 3. **Free-text answer marking** — learner types an answer; the system returns a score, what was right, what was missing, and a direct quote/page (or section) reference from the material backing the marking.
 4. **Weak-topics view** — a visible per-topic score/status that updates immediately after each answer, plus a "practise my weak topics" mode that pulls questions only from topics currently flagged weak.
@@ -28,7 +28,7 @@ A learner (student, or anyone self-studying from a specific document) who has on
 ## 4b. Bonus feature (one, deliberately scoped)
 
 **Spoken answers (speech-to-text)** — the learner can answer a question by voice instead of typing. Audio is sent to Groq's Whisper API (free tier, fast) for transcription, and the resulting text is fed into the exact same marking pipeline as a typed answer (section 5) — no separate code path for marking. This is scoped narrowly on purpose:
-- It only applies to *answering* questions, not to uploading material — material ingestion stays document upload/pasted text (+ web page stretch) only, per the brief's actual material-type list.
+- It only applies to *answering* questions, not to uploading material — material ingestion uses document upload or pasted text.
 - UX: recording transcribes live into the same answer text box the learner would otherwise type into (same pattern as Claude's own voice-to-text input) — the learner can review and edit the transcribed text before submitting, rather than submitting a raw transcript blind.
 - Fallback: if transcription confidence is low or fails, show whatever partial transcript exists (or a clear error) in that same editable box, rather than silently marking a possibly-wrong transcription as their answer.
 - This is the only bonus feature attempted — adaptive difficulty, OCR/handwritten notes, and spaced repetition stay out of scope (section 8), so the 6 must-haves don't lose time to it.
@@ -40,7 +40,7 @@ This is the part the whole product lives or dies on, so it's spelled out explici
 **Ingestion**
 - Documents: extract text with location metadata preserved. PDF keeps page numbers (`unpdf`); DOCX uses `mammoth`; legacy DOC uses `word-extractor`; TXT/MD/CSV/JSON/XML/HTML/RTF/etc. are decoded as UTF-8 text. Page numbers are required later for PDF citations; other formats are cited by section index.
 - Plain text: used as-is, split into logical sections (paragraph/heading-based) since there's no page concept — cite by section/line range instead.
-- Web page (stretch): strip HTML to readable text (e.g. Mozilla Readability or a simple scraper), cite by section heading since there's no page number either.
+- URL-based ingestion is deferred pending testing. The legacy extractor remains in the codebase but is not reachable through the product; existing URL-sourced materials remain readable.
 
 **Chunking + embedding + retrieval (real RAG, not just context-stuffing)**
 - Split extracted text into chunks (~300–500 tokens) with page/section metadata attached to each chunk.
@@ -78,7 +78,7 @@ This is the part the whole product lives or dies on, so it's spelled out explici
 
 ## 8. Out of scope for MVP (explicit stretch goals only, time permitting)
 
-- Web page URL as an input source (PDF + pasted text are the must-haves; web page is the easiest bonus to add on top of the same pipeline since it reduces to "extracted text").
+- Web page URL as an input source — deferred pending testing. It is not exposed in the upload UI, and `POST /api/material/url` returns `410 Gone`.
 - Adaptive difficulty, OCR/handwritten notes, spaced-repetition timing — all deferred; the only bonus attempted is spoken answers (section 4b), so the rest of the 48 hours goes to making the 6 must-haves solid and reliable, since "It works" is the single largest scored category (30%).
 - Accounts/login and cross-session history (consistent with the earlier anonymous single-session decision — material and progress persist only within the session, deletable at will).
 
