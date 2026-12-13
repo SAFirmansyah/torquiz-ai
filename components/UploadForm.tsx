@@ -4,11 +4,15 @@ import { useId, useState } from "react";
 import type { Language, MaterialResponse } from "@/types";
 import { postForm, postJson } from "./api";
 import { COPY, errorMessage } from "./copy";
-import LanguageSelector from "./LanguageSelector";
+import {
+  MAX_SOURCE_PHOTO_BYTES,
+  MAX_SOURCE_PHOTO_UPLOAD_BYTES,
+  PhotoPreparationError,
+  preparePhotosForUpload,
+} from "./photoCompression";
 
 interface UploadFormProps {
   language: Language;
-  onLanguageChange: (language: Language) => void;
   onUploaded: (result: MaterialResponse) => void;
   disabled?: boolean;
 }
@@ -16,7 +20,7 @@ interface UploadFormProps {
 type UploadMode = "file" | "text" | "url";
 
 // TODO(user): keep in sync with Vercel's serverless request-body limit.
-const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
 const MAX_FILE_COUNT = 10;
 
 // Hint list only; the server decides what it can actually read.
@@ -33,7 +37,6 @@ function isImageFile(file: File): boolean {
 
 export default function UploadForm({
   language,
-  onLanguageChange,
   onUploaded,
   disabled = false,
 }: UploadFormProps) {
@@ -46,24 +49,46 @@ export default function UploadForm({
   const [url, setUrl] = useState("");
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function acceptFiles(candidates: File[]): void {
     if (candidates.length === 0) return;
-    if (candidates.length > MAX_FILE_COUNT) {
+    const nextFiles = [...files];
+    for (const candidate of candidates) {
+      const alreadyAdded = nextFiles.some(
+        (file) =>
+          file.name === candidate.name &&
+          file.size === candidate.size &&
+          file.lastModified === candidate.lastModified,
+      );
+      if (!alreadyAdded) nextFiles.push(candidate);
+    }
+
+    if (nextFiles.length > MAX_FILE_COUNT) {
       setError(copy.tooManyFiles);
       return;
     }
-    if (candidates.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_BYTES) {
-      setError(copy.fileTooLarge);
-      return;
-    }
-    if (candidates.length > 1 && candidates.some((file) => !isImageFile(file))) {
+    if (nextFiles.length > 1 && nextFiles.some((file) => !isImageFile(file))) {
       setError(copy.multipleImagesOnly);
       return;
     }
+    const isPhotoUpload = nextFiles.every(isImageFile);
+    if (isPhotoUpload) {
+      if (
+        nextFiles.some((file) => file.size > MAX_SOURCE_PHOTO_BYTES) ||
+        nextFiles.reduce((total, file) => total + file.size, 0) >
+          MAX_SOURCE_PHOTO_UPLOAD_BYTES
+      ) {
+        setError(copy.photoSizeLimit);
+        return;
+      }
+    } else if (nextFiles[0].size > MAX_DOCUMENT_BYTES) {
+      setError(copy.fileTooLarge);
+      return;
+    }
     setError(null);
-    setFiles(candidates);
+    setFiles(nextFiles);
   }
 
   function handleDrop(event: React.DragEvent<HTMLDivElement>): void {
@@ -90,36 +115,53 @@ export default function UploadForm({
       }
     }
 
-    const form = new FormData();
     if (mode === "file") {
       if (files.length === 0) {
         setError(copy.materialRequired);
         return;
       }
-      for (const file of files) form.append("file", file);
     } else if (mode === "text") {
       if (text.trim().length === 0) {
         setError(copy.materialRequired);
         return;
       }
-      form.append("text", text.trim());
     }
-    if (mode !== "url") form.append("language", language);
 
     setSubmitting(true);
     setError(null);
     try {
-      const result =
-        mode === "url"
-          ? await postJson<MaterialResponse>("/api/material/url", {
+      let result: MaterialResponse;
+      if (mode === "url") {
+        result = await postJson<MaterialResponse>("/api/material/url", {
               url: url.trim(),
               language,
-            })
-          : await postForm<MaterialResponse>("/api/material", form);
+            });
+      } else if (mode === "text") {
+        const form = new FormData();
+        form.append("text", text.trim());
+        form.append("language", language);
+        result = await postForm<MaterialResponse>("/api/material", form);
+      } else {
+        const form = new FormData();
+        let uploadFiles = files;
+        if (files.every(isImageFile)) {
+          setPreparingPhotos(true);
+          uploadFiles = await preparePhotosForUpload(files);
+          setPreparingPhotos(false);
+        }
+        for (const file of uploadFiles) form.append("file", file);
+        form.append("language", language);
+        result = await postForm<MaterialResponse>("/api/material", form);
+      }
       onUploaded(result);
     } catch (submitError) {
-      setError(errorMessage(submitError, copy));
+      setError(
+        submitError instanceof PhotoPreparationError
+          ? copy.photoCompressionFailed
+          : errorMessage(submitError, copy),
+      );
     } finally {
+      setPreparingPhotos(false);
       setSubmitting(false);
     }
   }
@@ -136,17 +178,6 @@ export default function UploadForm({
           <p className="mt-2 max-w-md text-sm leading-6 text-zinc-600 dark:text-zinc-400">
             {copy.uploadHint}
           </p>
-        </div>
-        <div className="flex flex-col items-end gap-1">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-            {copy.languageLabel}
-          </span>
-          <LanguageSelector
-            language={language}
-            onChange={onLanguageChange}
-            disabled={busy}
-            label={copy.languageLabel}
-          />
         </div>
       </div>
 
@@ -315,7 +346,7 @@ export default function UploadForm({
                   aria-hidden
                   className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
                 />
-                {copy.uploading}
+                {preparingPhotos ? copy.preparingPhotos : copy.uploading}
               </>
             ) : (
               copy.submitMaterial

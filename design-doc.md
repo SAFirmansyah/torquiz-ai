@@ -120,7 +120,7 @@ All prompts are parameterized by `{language}` ("English" or "Indonesian") and ne
 
 ## 5. UI screens / component breakdown
 
-1. **Upload screen** — file picker for one document or up to 10 JPEG/PNG photos (4 MB total), paste-text textarea, URL tab, and language selector. Documents, photos, and pasted text submit to `/api/material`; URLs submit to `/api/material/url`.
+1. **Upload screen** — file picker for one document or up to 10 JPEG/PNG photos (20 MB each, 50 MB total). Photos are optimized client-side to fit within the 4 MB server request limit. The screen also has a paste-text textarea, URL tab, and language selector. Documents, photos, and pasted text submit to `/api/material`; URLs submit to `/api/material/url`.
 2. **Topic overview** — list of topics from the response, each showing `status` (unseen/ok/weak) as a badge. Entry point to "start a topic" or "practise weak topics".
 3. **Question/Answer screen** — question text, a progress indicator (e.g. "Question 2 of 5" — reflects the client-side prefetched batch, section 3.2), answer text box (typed or voice-populated, per 3.3), submit button, mic button (toggles recording, streams to `/api/transcribe`). When the batch is exhausted, the "next question" action transparently fetches a new batch rather than the learner noticing a mode change.
 4. **Feedback panel** — appears after submission: score, right/missing text, citation block (quoted text + page/section reference) — shown inline, not a separate navigation.

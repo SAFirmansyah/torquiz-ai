@@ -13,8 +13,8 @@ const en = {
   tabUrl: "Web page",
   dropTitle: "Drag & drop a document or photos here",
   dropHint:
-    "PDF, DOCX, DOC, text files, or up to 10 JPEG/PNG photos (4 MB total)",
-  chooseFile: "Choose file",
+    "PDF, DOCX, DOC, text files, or up to 10 JPEG/PNG photos (20 MB each, 50 MB total; photos are optimized before upload)",
+  chooseFile: "Add Files",
   removeFile: "Remove",
   multipleImagesOnly: "Choose one document or multiple JPEG/PNG images.",
   tooManyFiles: "Upload no more than 10 files at a time.",
@@ -29,7 +29,11 @@ const en = {
   sourceImage: "Photo notes",
   languageLabel: "Language",
   materialRequired: "Add a document, paste text, or enter a web page URL first.",
-  fileTooLarge: "Keep the total upload under 4 MB.",
+  fileTooLarge: "Documents must be 4 MB or smaller.",
+  photoSizeLimit: "Photos can be up to 20 MB each and 50 MB total.",
+  photoCompressionFailed:
+    "Couldn't prepare these photos to fit the upload limit. Try fewer or smaller photos.",
+  preparingPhotos: "Preparing photos…",
   imageUnreadable:
     "Couldn't read these images clearly. Try clearer photos or paste your notes.",
   skippedImages:
@@ -107,8 +111,8 @@ const id: Copy = {
   tabUrl: "Halaman web",
   dropTitle: "Tarik & lepas dokumen atau foto di sini",
   dropHint:
-    "PDF, DOCX, DOC, file teks, atau maksimal 10 foto JPEG/PNG (total 4 MB)",
-  chooseFile: "Pilih file",
+    "PDF, DOCX, DOC, file teks, atau maksimal 10 foto JPEG/PNG (20 MB per foto, total 50 MB; foto dioptimalkan sebelum diunggah)",
+  chooseFile: "Tambah file",
   removeFile: "Hapus",
   multipleImagesOnly: "Pilih satu dokumen atau beberapa gambar JPEG/PNG.",
   tooManyFiles: "Unggah maksimal 10 file sekaligus.",
@@ -123,7 +127,11 @@ const id: Copy = {
   sourceImage: "Catatan foto",
   languageLabel: "Bahasa",
   materialRequired: "Tambahkan dokumen, tempel teks, atau masukkan URL halaman web dulu.",
-  fileTooLarge: "Ukuran total unggahan harus di bawah 4 MB.",
+  fileTooLarge: "Ukuran dokumen maksimal 4 MB.",
+  photoSizeLimit: "Foto maksimal 20 MB per foto dan total 50 MB.",
+  photoCompressionFailed:
+    "Foto tidak dapat disiapkan agar muat. Coba lebih sedikit foto atau ukuran yang lebih kecil.",
+  preparingPhotos: "Menyiapkan foto…",
   imageUnreadable:
     "Gambar tidak dapat dibaca dengan jelas. Coba foto yang lebih jelas atau tempel catatanmu.",
   skippedImages:

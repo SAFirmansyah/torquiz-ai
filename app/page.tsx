@@ -221,7 +221,7 @@ export default function Home() {
                 aria-hidden="true"
                 viewBox="0 0 24 24"
                 fill="none"
-                className="size-4"
+                className="size-4 dark:hidden"
               >
                 <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.7" />
                 <path
@@ -231,16 +231,27 @@ export default function Home() {
                   strokeLinecap="round"
                 />
               </svg>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                className="hidden size-4 dark:block"
+              >
+                <path
+                  d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.6 8.6 0 1 0 20.2 15.1Z"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+              </svg>
               <span className="hidden sm:inline">{copy.themeLabel}</span>
             </button>
-            {material ? (
-              <LanguageSelector
-                language={language}
-                onChange={setLanguage}
-                label={copy.languageLabel}
-                disabled={deleting}
-              />
-            ) : null}
+            <LanguageSelector
+              language={language}
+              onChange={setLanguage}
+              label={copy.languageLabel}
+              disabled={deleting}
+            />
             {material ? (
               confirmingDelete ? (
                 <div className="flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs dark:border-rose-900 dark:bg-rose-950/40">
@@ -292,7 +303,6 @@ export default function Home() {
           <div className="mx-auto max-w-2xl">
             <UploadForm
               language={language}
-              onLanguageChange={setLanguage}
               onUploaded={handleUploaded}
             />
           </div>
