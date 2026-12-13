@@ -19,7 +19,18 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - **Use one git branch per track** (`git worktree add ../torquiz-track-a track-a`, etc., or just separate branches if agents run sequentially-ish) — even with clean file ownership, running agents directly on the same working directory risks uncommitted-work collisions if two agents touch the repo state (installs, lockfile changes) at once. Merge each track's branch back into `main` as it completes a phase, not all at the end.
 - **`package.json`/`package-lock.json` are a shared-risk file** — if two tracks both run `npm install <something>`, whoever merges second will get a lockfile conflict. Front-load all known dependencies in Stage 0 (see below) so mid-build installs are rare; if a track needs a new package, call it out when merging rather than silently resolving the conflict.
 - **One integration checkpoint phase at the end** (Phase 6 below) is also sequential — this is where the three tracks' work actually gets wired together and the judge tests run for real, so don't treat any track as "done" until that passes.
-- **New shared rule from the Redis migration**: every route that mutates session state must `await saveSession(session)` before returning a response — a Redis-backed session isn't a live object reference the way the old in-memory Map was. Each track is responsible for this in its own routes; call it out explicitly in any code review/merge.
+- **Redis persistence rule**: material-record mutations use `await saveMaterial(session, material)` and session-index mutations use `await saveSession(session)` before returning. Each route must persist the state it changes.
+
+## Multi-material expansion (implemented)
+
+- [x] Store a lightweight session library index and each material's chunks, topics, questions, and attempts under a separate Redis key; refresh their TTLs with session activity.
+- [x] Migrate existing single-material Redis sessions into a one-item library on first access.
+- [x] Add list/detail/active-selection/per-material-delete behavior to `/api/material`.
+- [x] Scope question generation, answer marking, retrieval, weak-topic status, and Ask Material to an explicit `materialId`.
+- [x] Add a material library/switcher and add-another-material UI while retaining each material's questions and feedback when switching.
+- [x] Update the smoke and judge scripts for material-scoped API requests and multi-material deletion behavior.
+
+These updates supersede the single-material session and delete-all assumptions in the earlier track checklists below.
 
 ## Stage 0 — Shared foundation (single owner, blocking, do this first)
 
@@ -47,8 +58,8 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - [x] `/app/api/material/url/route.ts` POST — same shape as `/api/material` but takes `{ url }` instead of a file
 - [ ] `/lib/chunking.ts` — split text into ~300–500 token chunks with page/section metadata
 - [ ] `/lib/prompts/ingestion.ts` — topic-extraction prompt template (language-parameterized)
-- [x] `/app/api/material/route.ts` POST — `await getOrCreateSession()` → extract (dispatch by file type) → chunk → `embedBatch()` → topic extraction → store on session → **`await saveSession(session)`** → return `{ topics }` (FR1)
-- [ ] `/app/api/material/route.ts` DELETE — `await getOrCreateSession()` → clear session material/chunks/topics/history → **`await saveSession(session)`** (or delete the Redis key outright) (FR8)
+- [x] `/app/api/material/route.ts` POST — extract, chunk, embed, and append a separate material record via `saveMaterial` (FR1, FR1.11)
+- [x] `/app/api/material/route.ts` GET/PATCH/DELETE — list/detail materials, select active ID, and delete one material without clearing others (FR8)
 - [ ] Fallback: unreadable/scanned PDF or unsupported binary → typed error, no topic extraction attempted, no save needed (FR1.8, FR-Fallback1)
 - [ ] `/lib/retrieval.ts` — cosine similarity top-k over a session's chunk embeddings
 - [ ] `/lib/prompts/ask.ts` — free-form "ask anything" grounding prompt + the fixed "not covered" strings (English + Indonesian)
@@ -62,12 +73,12 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 **Owns**: `/lib/prompts/tutor.ts`, `/app/api/question/route.ts`, `/app/api/answer/route.ts`.
 **Reads but never edits**: `/types`, `/lib/sessionStore.ts`, `/lib/redis.ts`, `/lib/gemini.ts` from Stage 0.
 **Depends on**: Track A's `Chunk`/`Topic` shape existing in the session (already frozen in Stage 0 types, so Track B can build against the *type*, not against Track A's actual running code, until integration).
-**Starting point**: an early version of `/lib/prompts/tutor.ts` and `/app/api/question/route.ts` already exists (see Status note above), including the question-style-rotation and exclusion-list fix. Verify it against the checklist below rather than rebuilding from scratch — in particular, confirm it's been updated to the async `getOrCreateSession`/`saveSession` pattern, since that work predates the Redis migration.
+**Starting point**: an early version of `/lib/prompts/tutor.ts` and `/app/api/question/route.ts` already exists (see Status note above), including the question-style-rotation and exclusion-list fix. Routes now require `materialId` and load/save only the selected material.
 
 - [ ] `/lib/prompts/tutor.ts` — **batched** question-generation prompt (requests up to 5 free-text questions in one call, each assigned a style round-robin by the caller — FR2.1/FR2.2/FR2.5 — structured JSON array output, not a single string) and marking prompt (score/right/missing/citation structured output, language-parameterized)
-- [ ] `/app/api/question/route.ts` POST `{ topicId, mode }` — `await getOrCreateSession()` → retrieve topic's chunk IDs → collect previously-asked questions for this topic across any earlier batches as an exclusion list (FR2.6) → assign styles round-robin for a batch of up to 5 → one generate() call with structured JSON output, higher temperature (e.g. 0.9) than the marking call's default → parse the array, store each as a `Question` with `sourceChunkIds` → **`await saveSession(session)`** → return `{ questions: Question[] }` (FR2)
+- [x] `/app/api/question/route.ts` POST `{ materialId, topicId, mode }` — retrieve topic chunks and prior questions only from that material; save the batch with `saveMaterial` (FR2)
 - [ ] Fallback: batch comes back with fewer than 5 valid questions → serve what was returned; only error if the batch is completely empty (FR-Fallback6)
-- [ ] `/app/api/answer/route.ts` POST `{ questionId, answerText }` — `await getOrCreateSession()` → fetch source chunks → marking call scoped only to those chunks (default/lower temperature) → parse structured `{ score, right, missing, citation }` → **`await saveSession(session)`** (FR3)
+- [x] `/app/api/answer/route.ts` POST `{ materialId, questionId, answerText }` — fetch chunks and update history/tallies only within that material; save with `saveMaterial` (FR3)
 - [ ] Fallback: structured output fails to parse twice → return score without a fabricated citation; still save the session, since the attempt/tally update already happened (FR3.5, FR-Fallback4)
 - [ ] Weak-topics logic inside `/app/api/answer/route.ts` — update attempt tally, recompute `status` per FR4.2 (majority wrong/partial, OR last two attempts both wrong)
 - [ ] `mode: "weak-practice"` support in `/app/api/question/route.ts` — restrict to `status === "weak"` topics (FR4.4)
@@ -100,7 +111,7 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - [ ] Merge all three track branches into `main`, resolve any import-path mismatches between Track C's fixture assumptions and Track A/B's real response shapes
 - [ ] Swap Track C's fixture `fetch` calls for the real endpoints
 - [ ] Re-check NFR3 across the merged code: confirm no path fires parallel generation calls; confirm embedding calls are batched
-- [ ] **Audit every route for the session save-back pattern** — grep for every place `session.` is mutated and confirm each one is followed by `await saveSession(session)` before the response returns. This is the single highest-risk regression from the Redis migration.
+- [ ] **Audit every route for session persistence** — confirm material changes use `saveMaterial` and index changes use `saveSession` before returning.
 - [ ] Tune the Track A similarity threshold against real test material now that the full pipeline is wired
 - [ ] Walk through all fallback conditions (requirements.md section 5, now 8 total including the new OCR/URL ones) manually
 - [ ] Run the bonus-path checks from requirements.md section 6 (real handwritten photo, real URL) — if either is unreliable under real testing, quietly leave it out of the demo video rather than showing it fail on camera

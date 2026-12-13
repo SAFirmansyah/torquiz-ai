@@ -1,7 +1,8 @@
 import { type ChunkDraft } from "@/lib/chunking";
 import { embedBatch, extractJson, generate, isRateLimitError } from "@/lib/gemini";
 import { buildTopicExtractionPrompt } from "@/lib/prompts/ingestion";
-import { saveSession } from "@/lib/sessionStore";
+import { toMaterialResponse } from "@/lib/materials";
+import { saveMaterial } from "@/lib/sessionStore";
 import type {
   ApiError,
   Chunk,
@@ -105,9 +106,10 @@ function fallbackTopics(chunks: ChunkDraft[], language: Language): RawTopic[] {
   });
 }
 
-function toTopics(rawTopics: RawTopic[]): Topic[] {
+function toTopics(rawTopics: RawTopic[], materialId: string): Topic[] {
   return rawTopics.map((raw, index) => ({
-    id: `topic-${index + 1}`,
+    id: `${materialId}-topic-${index + 1}`,
+    materialId,
     name: raw.name,
     chunkIds: raw.chunkIds,
     status: "unseen",
@@ -121,6 +123,7 @@ export async function ingestMaterial(
   rawText: string,
   draftChunks: ChunkDraft[],
   pageCount?: number,
+  materialName = "Study material",
 ): Promise<MaterialIngestionResult> {
   if (usableLength(rawText) < MIN_USABLE_TEXT_CHARS || draftChunks.length === 0) {
     return {
@@ -198,7 +201,11 @@ export async function ingestMaterial(
     rawTopics = parseTopics(raw, validChunkIds);
   }
 
-  const topics = toTopics(rawTopics ?? fallbackTopics(draftChunks, session.language));
+  const materialId = crypto.randomUUID();
+  const topics = toTopics(
+    rawTopics ?? fallbackTopics(draftChunks, session.language),
+    materialId,
+  );
   const chunkById = new Map(chunks.map((chunk) => [chunk.id, chunk]));
   for (const topic of topics) {
     for (const chunkId of topic.chunkIds) {
@@ -206,17 +213,23 @@ export async function ingestMaterial(
     }
   }
 
-  session.material = { sourceType, rawText, chunks };
-  session.topics = topics;
-  await saveSession(session);
+  const material = {
+    id: materialId,
+    name: materialName.trim().slice(0, 160) || "Study material",
+    createdAt: new Date().toISOString(),
+    sourceType,
+    rawText,
+    chunks,
+    topics,
+    questions: {},
+    history: [],
+    ...(pageCount != null ? { pageCount } : {}),
+  };
+  session.activeMaterialId = materialId;
+  await saveMaterial(session, material);
 
   return {
     ok: true,
-    response: {
-      topics,
-      chunkCount: chunks.length,
-      sourceType,
-      ...(pageCount != null ? { pageCount } : {}),
-    },
+    response: toMaterialResponse(material),
   };
 }

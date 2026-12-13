@@ -190,6 +190,7 @@ export default function AnswerBox({
     setSubmitError(null);
     try {
       const response = await postJson<AnswerResponse>("/api/answer", {
+        materialId: question.materialId,
         questionId: question.id,
         answerText: text,
         answerSource: usedVoice ? "voice" : "typed",

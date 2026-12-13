@@ -2,6 +2,7 @@ import { embedOne, extractJson, generate, isRateLimitError } from "@/lib/gemini"
 import { buildAskPrompt, NOT_COVERED } from "@/lib/prompts/ask";
 import { SIMILARITY_THRESHOLD, topKChunks } from "@/lib/retrieval";
 import {
+  getMaterial,
   getOrCreateSession,
   getSessionId,
   saveSession,
@@ -80,7 +81,7 @@ function parseAnswer(raw: string, retrieved: Chunk[]): ParsedAnswer | null {
 
 /**
  * POST /api/ask
- * Body: { questionText: string, language?: "en" | "id" }
+ * Body: { materialId: string, questionText: string, language?: "en" | "id" }
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);
@@ -116,12 +117,16 @@ export async function POST(request: Request): Promise<Response> {
     return fail("bad_request", "questionText is required.", 400);
   }
 
-  const material = session.material;
+  const materialId = body.materialId;
+  if (typeof materialId !== "string" || materialId.length === 0) {
+    return fail("bad_request", "materialId is required.", 400);
+  }
+  const material = await getMaterial(session, materialId);
   if (!material || material.chunks.length === 0) {
     return fail(
       "no_material",
-      "Upload or paste material before asking a question.",
-      400,
+      "Material not found. Choose an available material first.",
+      material ? 400 : 404,
     );
   }
 

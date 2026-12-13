@@ -32,6 +32,7 @@ export interface TopicAttempts {
 
 export interface Topic {
   id: string;
+  materialId: string;
   name: string;
   chunkIds: string[];
   status: TopicStatus;
@@ -40,6 +41,7 @@ export interface Topic {
 
 export interface Question {
   id: string;
+  materialId: string;
   topicId: string;
   text: string;
   sourceChunkIds: string[];
@@ -54,6 +56,7 @@ export interface Citation {
 
 export interface Attempt {
   questionId: string;
+  materialId: string;
   topicId: string;
   answerText: string;
   answerSource: AnswerSource;
@@ -65,24 +68,49 @@ export interface Attempt {
 }
 
 export interface SessionMaterial {
+  id: string;
+  name: string;
+  createdAt: string;
   sourceType: SourceType;
   rawText: string;
   chunks: Chunk[];
+  topics: Topic[];
+  questions: Record<string, Question>;
+  history: Attempt[];
+  pageCount?: number;
 }
 
 export interface Session {
   id: string;
   language: Language;
-  material: SessionMaterial | null;
-  topics: Topic[];
-  history: Attempt[];
-  /** Questions generated during this session, keyed by id (needed to mark answers). */
-  questions: Record<string, Question>;
+  materials: MaterialSummary[];
+  activeMaterialId: string | null;
 }
 
 // --- API response helpers -------------------------------------------------
 
+export interface MaterialSummary {
+  materialId: string;
+  name: string;
+  sourceType: SourceType;
+  createdAt: string;
+  chunkCount: number;
+  topicCount: number;
+}
+
+export interface MaterialLibraryResponse {
+  materials: MaterialSummary[];
+  activeMaterialId: string | null;
+  language: Language;
+}
+
 export interface MaterialResponse {
+  materialId: string;
+  name: string;
+  createdAt: string;
+  questions: Question[];
+  history: Attempt[];
+  sourceTextByTopic: Record<string, string>;
   topics: Topic[];
   chunkCount: number;
   pageCount?: number;

@@ -55,7 +55,7 @@ function json(path, payload, method = "POST") {
   });
 }
 
-async function uploadMaterial() {
+async function uploadMaterial(text = "Photosynthesis converts light energy into chemical energy. Chlorophyll in chloroplasts absorbs light, mainly blue and red wavelengths. The light reactions split water, releasing oxygen and producing ATP and NADPH. The Calvin cycle then uses ATP and NADPH to fix carbon dioxide into glucose. Plants can also lose water through stomata during gas exchange.") {
   const form = new FormData();
   if (pdfPath) {
     const bytes = await readFile(pdfPath);
@@ -65,10 +65,7 @@ async function uploadMaterial() {
       basename(pdfPath),
     );
   } else {
-    form.set(
-      "text",
-      "Photosynthesis converts light energy into chemical energy. Chlorophyll in chloroplasts absorbs light, mainly blue and red wavelengths. The light reactions split water, releasing oxygen and producing ATP and NADPH. The Calvin cycle then uses ATP and NADPH to fix carbon dioxide into glucose. Plants can also lose water through stomata during gas exchange.",
-    );
+    form.set("text", text);
   }
   form.set("language", "en");
   return api("/api/material", { method: "POST", body: form });
@@ -80,16 +77,58 @@ async function main() {
   const upload = await uploadMaterial();
   check(upload.status === 200, "material upload", `status ${upload.status}: ${JSON.stringify(upload.body).slice(0, 300)}`);
   const topics = upload.body?.topics ?? [];
+  const firstMaterialId = upload.body?.materialId;
+  check(typeof firstMaterialId === "string", "material ID returned");
   check(topics.length > 0, "topics returned", `got ${topics.length}`);
-  if (!topics.length) return;
+  if (!topics.length || !firstMaterialId) return;
 
-  const topic = topics[0];
-  const question = await json("/api/question", { topicId: topic.id, mode: "normal" });
-  check(question.status === 200 && question.body?.question?.text, "question generated", `status ${question.status}: ${JSON.stringify(question.body).slice(0, 300)}`);
-  const q = question.body?.question;
+  const secondUpload = await uploadMaterial(
+    "Mitochondria produce most cellular ATP through cellular respiration. Glycolysis occurs in the cytoplasm, while the citric acid cycle and oxidative phosphorylation occur in mitochondria. Oxygen accepts electrons at the end of the electron transport chain.",
+  );
+  const secondMaterialId = secondUpload.body?.materialId;
+  check(
+    secondUpload.status === 200 && typeof secondMaterialId === "string",
+    "upload a second independent material",
+    `status ${secondUpload.status}`,
+  );
+  const library = await api("/api/material");
+  check(
+    library.status === 200 && library.body?.materials?.length === 2,
+    "both materials remain in the library",
+  );
+  if (typeof secondMaterialId !== "string") return;
+  const selected = await json(
+    "/api/material",
+    { materialId: secondMaterialId },
+    "PATCH",
+  );
+  check(selected.status === 200, "switch active material", `status ${selected.status}`);
+
+  const secondTopics = secondUpload.body?.topics ?? [];
+  const topic = secondTopics[0];
+  if (!topic) return;
+  const question = await json("/api/question", {
+    materialId: secondMaterialId,
+    topicId: topic.id,
+    mode: "normal",
+  });
+  check(question.status === 200 && question.body?.questions?.[0]?.text, "question generated", `status ${question.status}: ${JSON.stringify(question.body).slice(0, 300)}`);
+  const q = question.body?.questions?.[0];
   if (!q) return;
 
+  const crossMaterialAnswer = await json("/api/answer", {
+    materialId: firstMaterialId,
+    questionId: q.id,
+    answerText: "This answer must not be evaluated against another material.",
+  });
+  check(
+    crossMaterialAnswer.status === 404,
+    "question cannot be answered through a different material",
+    `status ${crossMaterialAnswer.status}`,
+  );
+
   const bad = await json("/api/answer", {
+    materialId: secondMaterialId,
     questionId: q.id,
     answerText: "I do not know.",
     answerSource: "typed",
@@ -98,6 +137,7 @@ async function main() {
   check(bad.body?.topic !== undefined, "topic status returned");
 
   const good = await json("/api/answer", {
+    materialId: secondMaterialId,
     questionId: q.id,
     answerText:
       "It is about the material I uploaded, and I am restating the key idea from the source text in my own words.",
@@ -105,20 +145,36 @@ async function main() {
   });
   check(good.status === 200, "second answer marked", `status ${good.status}`);
 
-  const inScope = await json("/api/ask", { questionText: "What is this material about?", language: "en" });
+  const inScope = await json("/api/ask", { materialId: secondMaterialId, questionText: "What is this material about?", language: "en" });
   check(inScope.status === 200 && typeof inScope.body?.covered === "boolean", "ask in-scope", `status ${inScope.status}: ${JSON.stringify(inScope.body).slice(0, 300)}`);
 
   const outOfScope = await json("/api/ask", {
+    materialId: secondMaterialId,
     questionText: "Who won the 1998 FIFA World Cup final and what was the score?",
     language: "en",
   });
   check(outOfScope.status === 200 && outOfScope.body?.covered === false, "ask out-of-scope refuses", `status ${outOfScope.status}: ${JSON.stringify(outOfScope.body).slice(0, 300)}`);
 
-  const del = await api("/api/material", { method: "DELETE" });
-  check(del.status === 200, "delete material", `status ${del.status}`);
+  const delFirst = await api(`/api/material?materialId=${encodeURIComponent(firstMaterialId)}`, { method: "DELETE" });
+  check(delFirst.status === 200, "delete one material", `status ${delFirst.status}`);
+  const afterFirstDelete = await api("/api/material");
+  check(
+    afterFirstDelete.status === 200 &&
+      afterFirstDelete.body?.materials?.length === 1 &&
+      afterFirstDelete.body.materials[0].materialId === secondMaterialId,
+    "deleting one material preserves the other",
+  );
+  const stillCovered = await json("/api/ask", {
+    materialId: secondMaterialId,
+    questionText: "What role do mitochondria play in cellular respiration?",
+    language: "en",
+  });
+  check(stillCovered.status === 200, "remaining material stays usable");
 
-  const afterDelete = await json("/api/ask", { questionText: "anything?", language: "en" });
-  check(afterDelete.status === 400, "ask after delete returns no_material", `status ${afterDelete.status}`);
+  const delSecond = await api(`/api/material?materialId=${encodeURIComponent(secondMaterialId)}`, { method: "DELETE" });
+  check(delSecond.status === 200, "delete remaining material", `status ${delSecond.status}`);
+  const afterDelete = await json("/api/ask", { materialId: secondMaterialId, questionText: "anything?", language: "en" });
+  check(afterDelete.status === 404, "ask after deletion rejects missing material", `status ${afterDelete.status}`);
 
   console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
   process.exitCode = failures ? 1 : 0;

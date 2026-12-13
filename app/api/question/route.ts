@@ -5,8 +5,10 @@ import {
   type SourceChunk,
 } from "@/lib/prompts/tutor";
 import {
+  getMaterial,
   getOrCreateSession,
   getSessionId,
+  saveMaterial,
   saveSession,
   withSessionCookie,
 } from "@/lib/sessionStore";
@@ -23,7 +25,7 @@ function totalAttempts(topic: Topic): number {
 
 /**
  * POST /api/question
- * Body: { topicId?: string, mode?: "normal" | "weak-practice", language?: "en" | "id" }
+ * Body: { materialId: string, topicId?: string, mode?: "normal" | "weak-practice", language?: "en" | "id" }
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);
@@ -52,12 +54,16 @@ export async function POST(request: Request): Promise<Response> {
     await saveSession(session);
   }
 
-  const material = session.material;
+  const materialId = body.materialId;
+  if (typeof materialId !== "string" || materialId.length === 0) {
+    return fail("bad_request", "materialId is required.", 400);
+  }
+  const material = await getMaterial(session, materialId);
   if (!material || material.chunks.length === 0) {
     return fail(
       "no_material",
-      "Upload or paste material before asking for a question.",
-      400,
+      "Material not found. Choose an available material first.",
+      material ? 400 : 404,
     );
   }
 
@@ -65,7 +71,7 @@ export async function POST(request: Request): Promise<Response> {
 
   let topic: Topic | undefined;
   if (mode === "weak-practice") {
-    const weakTopics = session.topics.filter((t) => t.status === "weak");
+    const weakTopics = material.topics.filter((t) => t.status === "weak");
     if (weakTopics.length === 0) {
       return fail(
         "no_weak_topics",
@@ -85,7 +91,9 @@ export async function POST(request: Request): Promise<Response> {
         400,
       );
     }
-    topic = session.topics.find((t) => t.id === body.topicId);
+    topic = material.topics.find(
+      (t) => t.id === body.topicId && t.materialId === material.id,
+    );
     if (!topic) {
       return fail("not_found", "Topic not found.", 404);
     }
@@ -107,7 +115,7 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const priorQuestionsForTopic = Object.values(session.questions)
+  const priorQuestionsForTopic = Object.values(material.questions)
     .filter((q) => q.topicId === topic!.id)
     .map((q) => q.text);
 
@@ -163,6 +171,7 @@ export async function POST(request: Request): Promise<Response> {
         .slice(0, 5)
         .map((item) => ({
           id: `q-${crypto.randomUUID()}`,
+          materialId: material.id,
           topicId: topic!.id,
           text: item.text.trim(),
           sourceChunkIds: topic!.chunkIds,
@@ -175,9 +184,9 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   for (const question of questions) {
-    session.questions[question.id] = question;
+    material.questions[question.id] = question;
   }
-  await saveSession(session);
+  await saveMaterial(session, material);
 
   return respond({
     questions,

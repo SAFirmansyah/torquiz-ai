@@ -8,13 +8,14 @@ import { formatLocation } from "./format";
 
 interface AskBoxProps {
   language: Language;
+  materialId: string;
 }
 
 type AskMessage =
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; response: AskResponse };
 
-export default function AskBox({ language }: AskBoxProps) {
+export default function AskBox({ language, materialId }: AskBoxProps) {
   const copy = COPY[language];
 
   const [questionText, setQuestionText] = useState("");
@@ -45,6 +46,7 @@ export default function AskBox({ language }: AskBoxProps) {
     setError(null);
     try {
       const result = await postJson<AskResponse>("/api/ask", {
+        materialId,
         questionText: text,
         language,
       });

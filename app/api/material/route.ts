@@ -1,17 +1,20 @@
 import { chunkPages, chunkText } from "@/lib/chunking";
 import { extractDocument, MAX_UPLOAD_BYTES } from "@/lib/document";
 import { isRateLimitError } from "@/lib/gemini";
+import { toMaterialResponse } from "@/lib/materials";
 import { ingestMaterial } from "@/lib/materialIngestion";
 import { detectImageMimeType, transcribeImage } from "@/lib/ocr";
 import {
-  clearSession,
   getOrCreateSession,
+  getMaterial,
   getSessionId,
+saveSession,
   withSessionCookie,
 } from "@/lib/sessionStore";
 import type {
   ApiError,
   Language,
+MaterialLibraryResponse,
 } from "@/types";
 
 // Note: no `runtime` export here. `next.config.ts` enables Cache Components,
@@ -22,6 +25,36 @@ function isLanguage(value: unknown): value is Language {
 }
 
 const MAX_IMAGE_COUNT = 10;
+
+/** GET /api/material - list materials, or load one material by materialId. */
+export async function GET(request: Request): Promise<Response> {
+  const sessionId = getSessionId(request);
+  const session = await getOrCreateSession(sessionId);
+  const respond = (body: unknown, status = 200): Response =>
+    withSessionCookie(Response.json(body, { status }), sessionId, request);
+  const materialId = new URL(request.url).searchParams.get("materialId");
+
+  if (materialId) {
+    const material = await getMaterial(session, materialId);
+    if (!material) {
+      return respond(
+        {
+          error: "not_found",
+          message: "Material not found.",
+        } satisfies ApiError,
+        404,
+      );
+    }
+    return respond(toMaterialResponse(material));
+  }
+
+  const response: MaterialLibraryResponse = {
+    materials: session.materials,
+    activeMaterialId: session.activeMaterialId,
+    language: session.language,
+  };
+  return respond(response);
+}
 
 /**
  * POST /api/material
@@ -55,12 +88,16 @@ export async function POST(request: Request): Promise<Response> {
     session.language = languageField;
   }
   const language = session.language;
+  const nameField = form.get("name");
+  const requestedName =
+    typeof nameField === "string" ? nameField.trim().slice(0, 160) : "";
 
   const fileFields = form.getAll("file");
   const textField = form.get("text");
 
   let rawText: string;
   let sourceType: "pdf" | "text" | "image";
+  let materialName = requestedName || "Pasted notes";
   let draftChunks: ReturnType<typeof chunkText>;
   let pageCount: number | undefined;
 
@@ -84,6 +121,11 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (files.length > 0) {
+    materialName =
+      requestedName ||
+      (files.length === 1
+        ? files[0].name
+        : `${files[0].name} (+${files.length - 1})`);
     if (files.length > MAX_IMAGE_COUNT) {
       return fail(
         "bad_request",
@@ -162,6 +204,7 @@ export async function POST(request: Request): Promise<Response> {
         rawText,
         draftChunks,
         pages.length,
+        materialName,
       );
       if (!result.ok && result.error === "unreadable") {
         return fail(
@@ -210,6 +253,10 @@ export async function POST(request: Request): Promise<Response> {
   } else if (pastedText) {
     sourceType = "text";
     rawText = pastedText;
+    if (!requestedName) {
+      materialName =
+        pastedText.split(/\r?\n/, 1)[0].trim().slice(0, 160) || "Pasted notes";
+    }
     draftChunks = chunkText(pastedText);
   } else {
     return fail(
@@ -226,15 +273,92 @@ export async function POST(request: Request): Promise<Response> {
     rawText,
     draftChunks,
     pageCount,
+    materialName,
   );
   return result.ok
     ? respond(result.response)
     : fail(result.error, result.message, result.status);
 }
 
-/** DELETE /api/material - clear this session's material, topics and history. */
+/** PATCH /api/material - choose the active material for this session. */
+export async function PATCH(request: Request): Promise<Response> {
+  const sessionId = getSessionId(request);
+  const session = await getOrCreateSession(sessionId);
+  const respond = (body: unknown, status = 200): Response =>
+    withSessionCookie(Response.json(body, { status }), sessionId, request);
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed: unknown = await request.json();
+    if (!parsed || typeof parsed !== "object") {
+      return respond(
+        { error: "bad_request", message: "Request body must be an object." } satisfies ApiError,
+        400,
+      );
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return respond(
+      { error: "bad_request", message: "Request body must be valid JSON." } satisfies ApiError,
+      400,
+    );
+  }
+
+  if (typeof body.materialId !== "string" || body.materialId.length === 0) {
+    return respond(
+      { error: "bad_request", message: "materialId is required." } satisfies ApiError,
+      400,
+    );
+  }
+  if (
+    !session.materials.some(
+      (material) => material.materialId === body.materialId,
+    )
+  ) {
+    return respond(
+      { error: "not_found", message: "Material not found." } satisfies ApiError,
+      404,
+    );
+  }
+
+  session.activeMaterialId = body.materialId;
+  await saveSession(session);
+  return respond({ activeMaterialId: session.activeMaterialId });
+}
+
+/** DELETE /api/material?materialId=... - remove one material and its history. */
 export async function DELETE(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);
-  await clearSession(sessionId);
-  return withSessionCookie(Response.json({ ok: true }), sessionId, request);
+  const session = await getOrCreateSession(sessionId);
+  const respond = (body: unknown, status = 200): Response =>
+    withSessionCookie(Response.json(body, { status }), sessionId, request);
+  const materialId = new URL(request.url).searchParams.get("materialId");
+
+  if (!materialId) {
+    return respond(
+      { error: "bad_request", message: "materialId is required." } satisfies ApiError,
+      400,
+    );
+  }
+  if (
+    !session.materials.some((material) => material.materialId === materialId)
+  ) {
+    return respond(
+      { error: "not_found", message: "Material not found." } satisfies ApiError,
+      404,
+    );
+  }
+
+  session.materials = session.materials.filter(
+    (material) => material.materialId !== materialId,
+  );
+  if (session.activeMaterialId === materialId) {
+    session.activeMaterialId =
+      session.materials.at(-1)?.materialId ?? null;
+  }
+  await saveSession(session);
+  return respond({
+    ok: true,
+    activeMaterialId: session.activeMaterialId,
+  });
 }

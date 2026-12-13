@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AnswerResponse,
-  Attempt,
   Language,
+  MaterialLibraryResponse,
   MaterialResponse,
-  Question,
+  MaterialSummary,
   QuestionResponse,
   Topic,
 } from "@/types";
@@ -35,18 +35,21 @@ function upsertTopic(list: Topic[], topic: Topic): Topic[] {
 
 export default function Home() {
   const [language, setLanguage] = useState<Language>("en");
-  const [material, setMaterial] = useState<MaterialResponse | null>(null);
-  const [topics, setTopics] = useState<Topic[]>([]);
-
+  const [materials, setMaterials] = useState<MaterialSummary[]>([]);
+  const [materialDetails, setMaterialDetails] = useState<
+    Record<string, MaterialResponse>
+  >({});
+  const [activeMaterialId, setActiveMaterialId] = useState<string | null>(null);
+  const [libraryLoading, setLibraryLoading] = useState(true);
+  const [loadingMaterialId, setLoadingMaterialId] = useState<string | null>(
+    null,
+  );
+  const [libraryError, setLibraryError] = useState(false);
+  const [materialError, setMaterialError] = useState<string | null>(null);
+  const [showUpload, setShowUpload] = useState(false);
+  const uploadDialogRef = useRef<HTMLDialogElement>(null);
   const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
   const [mode, setMode] = useState<QuestionMode>("normal");
-  const [questionsByTopic, setQuestionsByTopic] = useState<
-    Record<string, Question[]>
-  >({});
-  const [sourceTextByTopic, setSourceTextByTopic] = useState<
-    Record<string, string>
-  >({});
-  const [attempts, setAttempts] = useState<Record<string, Attempt>>({});
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const [questionLoading, setQuestionLoading] = useState(false);
   const [questionError, setQuestionError] = useState<string | null>(null);
@@ -56,6 +59,65 @@ export default function Home() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const copy = COPY[language];
+  const material = activeMaterialId
+    ? materialDetails[activeMaterialId] ?? null
+    : null;
+  const topics = material?.topics ?? [];
+  const questionsByTopic: Record<string, MaterialResponse["questions"]> = {};
+  for (const question of material?.questions ?? []) {
+    (questionsByTopic[question.topicId] ??= []).push(question);
+  }
+  const attempts = Object.fromEntries(
+    (material?.history ?? []).map((attempt) => [
+      attempt.questionId,
+      attempt,
+    ]),
+  );
+  const sourceTextByTopic = material?.sourceTextByTopic ?? {};
+
+  useEffect(() => {
+    const dialog = uploadDialogRef.current;
+    if (!dialog) return;
+    if (showUpload && !dialog.open) dialog.showModal();
+    else if (!showUpload && dialog.open) dialog.close();
+  }, [showUpload]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadLibrary(): Promise<void> {
+      try {
+        const library =
+          await requestJson<MaterialLibraryResponse>("/api/material");
+        if (cancelled) return;
+        setMaterials(library.materials);
+        setLanguage(library.language);
+        setActiveMaterialId(library.activeMaterialId);
+        if (library.activeMaterialId) {
+          setLoadingMaterialId(library.activeMaterialId);
+          const detail = await requestJson<MaterialResponse>(
+            `/api/material?materialId=${encodeURIComponent(library.activeMaterialId)}`,
+          );
+          if (!cancelled) {
+            setMaterialDetails((previous) => ({
+              ...previous,
+              [detail.materialId]: detail,
+            }));
+          }
+        }
+      } catch {
+        if (!cancelled) setLibraryError(true);
+      } finally {
+        if (!cancelled) {
+          setLoadingMaterialId(null);
+          setLibraryLoading(false);
+        }
+      }
+    }
+    void loadLibrary();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -74,29 +136,62 @@ export default function Home() {
     );
   }
 
-  function resetToUpload(): void {
-    setMaterial(null);
-    setTopics([]);
+  function handleUploaded(result: MaterialResponse): void {
+    const summary: MaterialSummary = {
+      materialId: result.materialId,
+      name: result.name,
+      sourceType: result.sourceType,
+      createdAt: result.createdAt,
+      chunkCount: result.chunkCount,
+      topicCount: result.topics.length,
+    };
+    setMaterials((previous) => [
+      ...previous.filter((item) => item.materialId !== result.materialId),
+      summary,
+    ]);
+    setMaterialDetails((previous) => ({
+      ...previous,
+      [result.materialId]: result,
+    }));
+    setActiveMaterialId(result.materialId);
     setActiveTopicId(null);
-    setMode("normal");
-    setQuestionsByTopic({});
-    setSourceTextByTopic({});
-    setAttempts({});
-    setAnswerDrafts({});
-    setQuestionError(null);
+    setShowUpload(false);
     setConfirmingDelete(false);
-    setDeleteError(null);
+    setQuestionError(null);
+    setMaterialError(null);
   }
 
-  function handleUploaded(result: MaterialResponse): void {
-    setMaterial(result);
-    setTopics(result.topics);
-    setActiveTopicId(null);
-    setQuestionsByTopic({});
-    setSourceTextByTopic({});
-    setAttempts({});
-    setAnswerDrafts({});
-    setQuestionError(null);
+  async function activateMaterial(materialId: string): Promise<void> {
+    if (questionLoading || loadingMaterialId || deleting) return;
+    setMaterialError(null);
+    setLoadingMaterialId(materialId);
+    try {
+      let detail = materialDetails[materialId];
+      if (!detail) {
+        detail = await requestJson<MaterialResponse>(
+          `/api/material?materialId=${encodeURIComponent(materialId)}`,
+        );
+        setMaterialDetails((previous) => ({
+          ...previous,
+          [materialId]: detail,
+        }));
+      }
+      await requestJson("/api/material", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ materialId }),
+      });
+      setActiveMaterialId(materialId);
+      setActiveTopicId(null);
+      setMode("normal");
+      setQuestionError(null);
+      setConfirmingDelete(false);
+      setShowUpload(false);
+    } catch (error) {
+      setMaterialError(errorMessage(error, copy));
+    } finally {
+      setLoadingMaterialId(null);
+    }
   }
 
   async function startQuestion(
@@ -123,30 +218,36 @@ export default function Home() {
     topicId: string | null,
     nextMode: QuestionMode,
   ): Promise<void> {
-    if (questionLoading) return;
+    if (questionLoading || !activeMaterialId) return;
+    const targetMaterialId = activeMaterialId;
     setMode(nextMode);
     setQuestionError(null);
     setQuestionLoading(true);
 
     try {
       const response = await postJson<QuestionResponse>("/api/question", {
+        materialId: targetMaterialId,
         ...(nextMode === "normal" && topicId ? { topicId } : {}),
         mode: nextMode,
         language,
       });
-      setQuestionsByTopic((previous) => ({
-        ...previous,
-        [response.topic.id]: [
-          ...(previous[response.topic.id] ?? []),
-          ...response.questions,
-        ],
-      }));
-      setSourceTextByTopic((previous) => ({
-        ...previous,
-        [response.topic.id]: response.sourceText,
-      }));
+      setMaterialDetails((previous) => {
+        const current = previous[targetMaterialId];
+        if (!current) return previous;
+        return {
+          ...previous,
+          [targetMaterialId]: {
+            ...current,
+            questions: [...current.questions, ...response.questions],
+            sourceTextByTopic: {
+              ...current.sourceTextByTopic,
+              [response.topic.id]: response.sourceText,
+            },
+            topics: upsertTopic(current.topics, response.topic),
+          },
+        };
+      });
       setActiveTopicId(response.topic.id);
-      setTopics((previous) => upsertTopic(previous, response.topic));
     } catch (error) {
       setQuestionError(errorMessage(error, copy));
     } finally {
@@ -155,11 +256,24 @@ export default function Home() {
   }
 
   function handleAnswered(response: AnswerResponse): void {
-    setAttempts((previous) => ({
-      ...previous,
-      [response.attempt.questionId]: response.attempt,
-    }));
-    setTopics((previous) => upsertTopic(previous, response.topic));
+    setMaterialDetails((previous) => {
+      const current = previous[response.attempt.materialId];
+      if (!current) return previous;
+      return {
+        ...previous,
+        [response.attempt.materialId]: {
+          ...current,
+          topics: upsertTopic(current.topics, response.topic),
+          history: [
+            ...current.history.filter(
+              (attempt) =>
+                attempt.questionId !== response.attempt.questionId,
+            ),
+            response.attempt,
+          ],
+        },
+      };
+    });
   }
 
   const handleDraftChange = useCallback(
@@ -177,15 +291,55 @@ export default function Home() {
   }
 
   async function handleDelete(): Promise<void> {
+    if (!activeMaterialId) return;
     setDeleting(true);
     setDeleteError(null);
+    setMaterialError(null);
+    let nextActiveMaterialId: string | null = null;
     try {
-      await requestJson<{ ok: boolean }>("/api/material", { method: "DELETE" });
-      resetToUpload();
+      const result = await requestJson<{
+        ok: boolean;
+        activeMaterialId: string | null;
+      }>(
+        `/api/material?materialId=${encodeURIComponent(activeMaterialId)}`,
+        { method: "DELETE" },
+      );
+      setMaterials((previous) =>
+        previous.filter((item) => item.materialId !== activeMaterialId),
+      );
+      setMaterialDetails((previous) => {
+        const next = { ...previous };
+        delete next[activeMaterialId];
+        return next;
+      });
+      nextActiveMaterialId = result.activeMaterialId;
+      setActiveMaterialId(nextActiveMaterialId);
+      setActiveTopicId(null);
+      setMode("normal");
+      setConfirmingDelete(false);
+      setQuestionError(null);
     } catch (error) {
       setDeleteError(errorMessage(error, copy));
+      return;
     } finally {
       setDeleting(false);
+    }
+
+    if (nextActiveMaterialId && !materialDetails[nextActiveMaterialId]) {
+      setLoadingMaterialId(nextActiveMaterialId);
+      try {
+        const detail = await requestJson<MaterialResponse>(
+          `/api/material?materialId=${encodeURIComponent(nextActiveMaterialId)}`,
+        );
+        setMaterialDetails((previous) => ({
+          ...previous,
+          [detail.materialId]: detail,
+        }));
+      } catch (error) {
+        setMaterialError(errorMessage(error, copy));
+      } finally {
+        setLoadingMaterialId(null);
+      }
     }
   }
 
@@ -252,39 +406,6 @@ export default function Home() {
               label={copy.languageLabel}
               disabled={deleting}
             />
-            {material ? (
-              confirmingDelete ? (
-                <div className="flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs dark:border-rose-900 dark:bg-rose-950/40">
-                  <span className="font-medium text-rose-700 dark:text-rose-300">
-                    {copy.confirmDelete}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete()}
-                    disabled={deleting}
-                    className="rounded-full bg-rose-600 px-2.5 py-1 font-semibold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {deleting ? copy.deleting : copy.delete}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingDelete(false)}
-                    disabled={deleting}
-                    className="font-medium text-rose-700 hover:underline disabled:opacity-60 dark:text-rose-300"
-                  >
-                    {copy.cancel}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmingDelete(true)}
-                  className="rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:border-rose-300 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-rose-800 dark:hover:text-rose-400"
-                >
-                  {copy.deleteMaterial}
-                </button>
-              )
-            ) : null}
           </div>
         </div>
       </header>
@@ -298,18 +419,154 @@ export default function Home() {
             {deleteError}
           </p>
         ) : null}
+        {libraryError ? (
+          <p
+            role="alert"
+            className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+          >
+            {copy.genericError}
+          </p>
+        ) : null}
 
-        {!material ? (
+        {libraryLoading ? (
+          <div
+            role="status"
+            className="rounded-2xl border border-zinc-200 bg-white p-5 text-sm text-zinc-500 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+          >
+            {copy.loadingMaterials}
+          </div>
+        ) : materials.length === 0 ? (
           <div className="mx-auto max-w-2xl">
-            <UploadForm
-              language={language}
-              onUploaded={handleUploaded}
-            />
+            <UploadForm language={language} onUploaded={handleUploaded} />
           </div>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="flex flex-col gap-6">
+            <section
+              aria-labelledby="materials-heading"
+              className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2
+                  id="materials-heading"
+                  className="text-sm font-semibold text-zinc-700 dark:text-zinc-200"
+                >
+                  {copy.materialsTitle}
+                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  {material ? (
+                    confirmingDelete ? (
+                      <div className="flex flex-wrap items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs dark:border-rose-900 dark:bg-rose-950/40">
+                        <span className="font-medium text-rose-700 dark:text-rose-300">
+                          {copy.confirmDelete}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete()}
+                          disabled={deleting}
+                          className="rounded-full bg-rose-600 px-2.5 py-1 font-semibold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {deleting ? copy.deleting : copy.delete}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingDelete(false)}
+                          disabled={deleting}
+                          className="font-medium text-rose-700 hover:underline disabled:opacity-60 dark:text-rose-300"
+                        >
+                          {copy.cancel}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDelete(true)}
+                        disabled={deleting}
+                        className="rounded-full border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-600 transition-colors hover:border-rose-300 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-rose-800 dark:hover:text-rose-400"
+                      >
+                        {copy.deleteMaterial}
+                      </button>
+                    )
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setShowUpload(true)}
+                    disabled={
+                      questionLoading ||
+                      deleting ||
+                      loadingMaterialId !== null
+                    }
+                    className="rounded-full bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {copy.addAnotherMaterial}
+                  </button>
+                </div>
+              </div>
+              <div
+                role="list"
+                aria-label={copy.switchMaterial}
+                className="mt-4 flex gap-2 overflow-x-auto pb-1"
+              >
+                {materials.map((item) => {
+                  const selected = item.materialId === activeMaterialId;
+                  return (
+                    <div key={item.materialId} role="listitem">
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => void activateMaterial(item.materialId)}
+                        disabled={
+                          selected ||
+                          questionLoading ||
+                          loadingMaterialId !== null ||
+                          deleting
+                        }
+                        className={`flex min-w-48 max-w-64 flex-col items-start rounded-2xl border px-4 py-3 text-left transition-colors disabled:cursor-default ${
+                          selected
+                            ? "border-indigo-300 bg-indigo-50 text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-100"
+                            : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-indigo-200 hover:bg-white dark:border-zinc-800 dark:bg-zinc-950/50 dark:text-zinc-300 dark:hover:border-indigo-900"
+                        }`}
+                      >
+                        <span className="w-full truncate text-sm font-semibold">
+                          {item.name}
+                        </span>
+                        <span className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                          {item.topicCount} {copy.topicsTitle.toLowerCase()} ·{" "}
+                          {item.chunkCount} {copy.chunks}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {materialError ? (
+              <p
+                role="alert"
+                className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+              >
+                {materialError}
+              </p>
+            ) : null}
+
+            {!material ? (
+              <div
+                role="status"
+                className="rounded-2xl border border-zinc-200 bg-white p-5 text-sm text-zinc-500 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+              >
+                {loadingMaterialId
+                  ? copy.loadingMaterial
+                  : activeMaterialId
+                    ? copy.genericError
+                    : copy.emptyMaterials}
+              </div>
+            ) : (
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <div className="flex min-w-0 flex-col gap-6">
               <div>
+                <h1 className="mb-3 truncate text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+                  {material.name}
+                </h1>
                 <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
                   <span className="rounded-full bg-zinc-200 px-2 py-0.5 font-semibold tracking-wide uppercase dark:bg-zinc-800">
                     {material.sourceType === "pdf"
@@ -471,10 +728,54 @@ export default function Home() {
                 disabled={questionLoading}
                 practising={questionLoading && mode === "weak-practice"}
               />
-              <AskBox language={language} />
+              <AskBox
+                key={material.materialId}
+                language={language}
+                materialId={material.materialId}
+              />
             </aside>
           </div>
+            )}
+          </div>
         )}
+        {materials.length > 0 ? (
+          <dialog
+            ref={uploadDialogRef}
+            aria-label={copy.uploadTitle}
+            onCancel={(event) => {
+              event.preventDefault();
+              setShowUpload(false);
+            }}
+            onClose={() => setShowUpload(false)}
+            className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-y-auto border-0 bg-transparent p-4 text-left backdrop:bg-zinc-950/70 backdrop:backdrop-blur-sm"
+          >
+            <div
+              className="flex min-h-full items-center justify-center"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) {
+                  setShowUpload(false);
+                }
+              }}
+            >
+              <div className="w-full max-w-2xl">
+                <div className="mb-3 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowUpload(false)}
+                    className="rounded-full border border-white/40 bg-zinc-900/80 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  >
+                    {copy.cancel}
+                  </button>
+                </div>
+                <UploadForm
+                  language={language}
+                  onUploaded={handleUploaded}
+                  disabled={questionLoading || deleting}
+                />
+              </div>
+            </div>
+          </dialog>
+        ) : null}
       </main>
     </div>
   );

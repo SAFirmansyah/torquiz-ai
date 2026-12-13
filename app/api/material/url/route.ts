@@ -35,6 +35,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const record = body as Record<string, unknown>;
   const url = typeof record.url === "string" ? record.url.trim() : "";
+  const name = typeof record.name === "string" ? record.name.trim() : "";
   if (url.length === 0 || url.length > 2048) {
     return fail("bad_request", "A valid URL is required.", 400);
   }
@@ -56,6 +57,8 @@ export async function POST(request: Request): Promise<Response> {
     "url",
     rawText,
     chunkText(rawText),
+    undefined,
+    name || new URL(url).hostname,
   );
   if (result.ok) return respond(result.response);
   if (result.error === "unreadable") {

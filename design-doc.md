@@ -49,7 +49,7 @@ flowchart TB
 
 ## 2. Session store design
 
-A session is identified by a session ID (random UUID set in a cookie on first visit, no login). The session's data (material, chunks, topics, question/attempt history) is stored as one JSON value in Upstash Redis per session ID, via the `@upstash/redis` REST client (HTTP-based, which is exactly why it works reliably from serverless functions — no persistent TCP connection to manage).
+A session is identified by a session ID (random UUID set in a cookie on first visit, no login). Its lightweight index (language, material summaries, and active material ID) is stored under the session key; each material's full record (source text, chunks, topics, questions, and attempt history) is stored under its own Redis key. This keeps embeddings for separate materials out of one oversized Redis value while preserving the same session-scoped, TTL-expiring model.
 
 **Why not an in-memory `Map`**: that was the original plan, paired with Render (a single long-lived Node process) specifically because an in-memory Map only behaves predictably when the same process serves every request in a session. Two things changed that:
 - Render's free tier kept requiring card verification even on the $0 plan — a known, common issue, not fixable by reselecting a plan.
@@ -61,51 +61,54 @@ Upstash Redis's free tier (confirmed: no card required, 500K commands/month, 250
 
 ```ts
 function getSessionId(request: Request): string // reads/generates the session cookie value
-async function getOrCreateSession(sessionId: string): Promise<Session> // Redis GET, or a fresh empty Session if none exists
-async function saveSession(session: Session): Promise<void> // Redis SET, with a TTL (e.g. 24h, refreshed on every save)
+async function getOrCreateSession(sessionId: string): Promise<Session> // read lightweight index, or create an empty Session
+async function getMaterial(session: Session, materialId: string): Promise<SessionMaterial | null> // read only the requested material record
+async function saveMaterial(session: Session, material: SessionMaterial): Promise<void> // save one material and update its index summary
+async function saveSession(session: Session): Promise<void> // save index changes and refresh its 24h TTL
 function withSessionCookie(response: Response, sessionId: string, request: Request): Response // unchanged — sets/refreshes the cookie on the outgoing response
 ```
 
-**Critical implementation note, since this changes a pattern every route relies on**: a `Session` object read from Redis is a plain deserialized value, not a live reference the way a Map's stored object was. Code that does `session.questions[id] = question` and returns a response **without** an explicit `await saveSession(session)` afterward will silently lose that change on the next request. Every route that mutates session state (`/api/material`, `/api/question`, `/api/answer`, `/api/ask`'s nothing-to-mutate path is the exception) must call `getOrCreateSession` with `await`, mutate, then `await saveSession(session)` before responding. This is the single most important behavior change builder agents need to carry into Track A/B/C's route code — treat it as part of the frozen Stage 0 contract, not an implementation detail left to each track's discretion.
+**Critical implementation note**: a `Session` and its material records read from Redis are plain deserialized values. Material mutations must call `await saveMaterial(session, material)`; index-only mutations must call `await saveSession(session)`. Questions, attempts, and topics belong to one material record; every tutoring endpoint also requires a `materialId` and verifies the requested topic/question belongs to it. Existing single-material session values are migrated to a one-item library on first access.
 
-**TTL**: set (and refresh on every `saveSession`) to something like 24 hours. This keeps the "no login, ephemeral session" intent from FR8.2 intact — a session that's abandoned expires on its own — while still surviving a realistic judge-testing window (upload → several Q&A rounds → language switch, all well under 24h). The explicit "delete my material" action (FR8.1) remains the immediate, learner-initiated way to clear a session; the TTL is the automatic backstop for abandoned ones.
+**TTL**: the session index and all referenced material keys expire after 24 hours; `getOrCreateSession` refreshes them on activity, and material writes refresh the changed material key. This keeps the "no login, ephemeral session" intent from FR8.2 intact while preserving all materials during active study. Per-material deletion is the immediate learner-initiated cleanup; TTL is the backstop for abandoned sessions.
 
-**Storage footprint sanity check**: a `Chunk`'s embedding is a 3072-dimensional float vector; as JSON text that's roughly 20-30KB per chunk. An 80-120 chunk document (a 10-20pg PDF) is therefore roughly 2-3MB of embeddings per session, comfortably within Upstash's 10MB per-request cap and far under the 250MB total free-tier storage for the handful of concurrent sessions a hackathon demo will see. Not a concern at this scale, but worth knowing if you're ever tempted to embed a much larger document.
+**Storage footprint sanity check**: a `Chunk`'s embedding is a 3072-dimensional float vector; as JSON text that's roughly 20-30KB per chunk. An 80-120 chunk document (a 10-20pg PDF) is therefore roughly 2-3MB of embeddings. Keeping each material in its own Redis value avoids combining several documents into a single value/request; total storage still grows linearly and remains subject to the Upstash database quota. The 24-hour TTL and per-material delete control provide cleanup; monitor actual document sizes and database usage rather than assuming an unlimited library.
 
 ## 3. Request flows
 
 ### 3.1 Upload material
-1. Learner uploads a document (PDF, DOCX, DOC, TXT, MD, …), one or more photos/scans of notes, pastes text, or submits a web page URL — selects language either way.
+1. Learner uploads a document (PDF, DOCX, DOC, TXT, MD, …), one or more photos/scans of notes, pastes text, or submits a web page URL — may provide a material name and selects language.
 2. `POST /api/material` (or `POST /api/material/url` for the URL path): `await getOrCreateSession()` → dispatch extraction by source type —
    - PDF → `lib/pdf.ts`
    - DOCX/DOC/plain-text family → `lib/document.ts`
    - Image(s) → `lib/ocr.ts`: each image sent to a vision-capable Gemini generation call with a transcription instruction ("transcribe exactly what is written, preserving structure; output only the transcribed text"); each image's result becomes one "page" of text in upload order (FR1.9)
    - URL → `lib/webpage.ts`: fetch the page, strip to readable text (Readability-style extraction), discard navigation/boilerplate
 
-   Then, regardless of source: chunk (~300–500 tokens) → embed each chunk via Gemini embeddings (batched — NFR3) → run one topic-extraction LLM call over the chunk set → store `Chunk[]` and `Topic[]` on the session object → `await saveSession(session)`.
-3. Response: topic list rendered in the UI (learner sees this before any question starts).
+   Then, regardless of source: chunk (~300–500 tokens) → embed each chunk via Gemini embeddings (batched — NFR3) → run one topic-extraction LLM call over the chunk set → create a new material ID and append its summary to the session index → `await saveMaterial(session, material)`.
+3. Response includes the new `materialId` and topic list. The material becomes active, but existing materials and their quiz history remain unchanged.
 4. Failure paths: extraction yields empty/garbage text → return a typed error (`{ error: "unreadable" }`) → UI shows FR-Fallback1 message, no topics rendered, no save needed since nothing changed. Image-specific: an empty/mostly-garbled transcription is treated the same way per-image (FR-Fallback7) — in a multi-image upload, successfully-transcribed images still proceed to chunking. URL-specific: an unreachable URL, timeout, or non-article response fails the same way (FR-Fallback8).
+5. `GET /api/material` returns the library index; `GET /api/material?materialId=...` returns one material's topics and quiz history. `PATCH /api/material { materialId }` persists the active selection.
 
 ### 3.2 Ask for a question (now batched — FR2.1)
 1. Learner picks a topic (or "practise weak topics" mode, which internally restricts to topics with `status === "weak"`).
-2. `POST /api/question { topicId, mode }`: `await getOrCreateSession()` → look up topic's `chunkIds` → fetch those `Chunk.text` → collect any questions already asked for this topic this session, to pass as an exclusion list (FR2.6) → one Gemini call requests a **batch of up to 5 structured questions**, each explicitly assigned one of the 4 styles round-robin (FR2.2 — the model is told which style to use for each slot, not left to choose) → parse the structured JSON array → store all returned `Question`s (each with its own `sourceChunkIds`) on the session → `await saveSession(session)` → return `{ questions: Question[] }` to the UI.
+2. `POST /api/question { materialId, topicId, mode }`: `await getOrCreateSession()` → load only that material and look up the topic's `chunkIds` → fetch those `Chunk.text` → collect prior questions for that topic in that material only → one Gemini call requests a **batch of up to 5 structured questions**, each explicitly assigned one of the 4 styles round-robin (FR2.2) → store questions in that material record → `await saveMaterial(session, material)`.
 3. The client caches this batch and serves questions one at a time (instant, no round-trip) until exhausted, then repeats step 2 for a fresh batch — this is what makes "next question" feel instant most of the time while still only costing one Gemini call per 5 questions (NFR3).
 4. All questions remain free-text only (FR2.5) — no multiple-choice, even mixed into a batch. This was a deliberate decision: the brief's must-have feature #3 requires free-text marking specifically, which is where this app's actual grounded-reasoning engineering lives; MC would need none of that machinery and would dilute the demo for no rubric benefit.
 
 ### 3.3 Submit an answer (typed or voice)
 1. If voice: learner records; `POST /api/transcribe` streams/returns transcript text into the answer box live; learner can edit.
 2. Learner submits (same button, same payload shape regardless of input method — `answerSource` is just metadata for analytics/debugging, not branching logic).
-3. `POST /api/answer { questionId, answerText }`: `await getOrCreateSession()` → look up the `Question.sourceChunkIds` → fetch those chunks' text → prompt Gemini (marking template, section 5) with **only** that chunk text + the answer → parse structured response `{ score, right, missing, citation }`.
-4. Update `Topic.attempts` tally and recompute `status` (FR4.2 rule) on the session object → `await saveSession(session)` → return `Attempt` + updated topic status to UI → weak-topics view re-renders immediately (no reload, client-side state update from the response).
+3. `POST /api/answer { materialId, questionId, answerText }`: `await getOrCreateSession()` → find the question only in the specified material → look up its `sourceChunkIds` → prompt Gemini with **only** those chunks + the answer → parse structured response `{ score, right, missing, citation }`.
+4. Update that material's `Topic.attempts`, status, and attempt history → `await saveMaterial(session, material)` → return `Attempt` + updated topic status to UI → weak-topics view re-renders immediately.
 5. Failure path: structured output fails to parse twice → return `{ score, right, missing, citation: null }` → UI shows the score/feedback without a citation line rather than fabricating one. Still save the session (the attempt and tally update did happen) before responding.
 
 ### 3.4 Free-form question ("is X covered?")
 1. Learner types a question into a separate "ask anything about your material" input (distinct from answering a posed question).
-2. `POST /api/ask { questionText }`: `await getOrCreateSession()` (read-only here — no mutation, no save needed) → embed the question → cosine-similarity against all stored chunk embeddings → if max similarity < threshold, **skip the Gemini call entirely** and return the fixed "not covered" message (in the selected language) → if above threshold, call Gemini with only the top-k retrieved chunks and the question, same grounding rule as marking.
+2. `POST /api/ask { materialId, questionText }`: `await getOrCreateSession()` (read-only here — no mutation, no save needed) → retrieve only the selected material's embeddings → if max similarity < threshold, **skip the Gemini call entirely** and return the fixed "not covered" message → otherwise call Gemini with only the top-k chunks from that material.
 3. This is the structural enforcement of FR5 — the gate happens before any generation call exists, not as a hope that the model says the right thing.
 
 ### 3.5 Delete material
-1. Learner clicks "delete my material" → `DELETE /api/material` → `await getOrCreateSession()` → clear that session's `material`, `chunks`, `topics`, `history` on the object → `await saveSession(session)` (or, equivalently, delete the Redis key outright and let the next request create a fresh empty session — either is fine, pick one and be consistent) → UI resets to the upload screen.
+1. Learner chooses a material and confirms deletion → `DELETE /api/material?materialId=...` → remove only that material summary and Redis key → update the active material pointer → `await saveSession(session)`. Other materials, questions, and attempts remain available; when the last material is deleted, the upload screen appears.
 
 ## 4. Prompt design (templates, parameterized by language)
 
@@ -120,13 +123,14 @@ All prompts are parameterized by `{language}` ("English" or "Indonesian") and ne
 
 ## 5. UI screens / component breakdown
 
-1. **Upload screen** — file picker for one document or up to 10 JPEG/PNG photos (20 MB each, 50 MB total). Photos are optimized client-side to fit within the 4 MB server request limit. The screen also has a paste-text textarea, URL tab, and language selector. Documents, photos, and pasted text submit to `/api/material`; URLs submit to `/api/material/url`.
-2. **Topic overview** — list of topics from the response, each showing `status` (unseen/ok/weak) as a badge. Entry point to "start a topic" or "practise weak topics".
-3. **Question/Answer screen** — question text, a progress indicator (e.g. "Question 2 of 5" — reflects the client-side prefetched batch, section 3.2), answer text box (typed or voice-populated, per 3.3), submit button, mic button (toggles recording, streams to `/api/transcribe`). When the batch is exhausted, the "next question" action transparently fetches a new batch rather than the learner noticing a mode change.
-4. **Feedback panel** — appears after submission: score, right/missing text, citation block (quoted text + page/section reference) — shown inline, not a separate navigation.
-5. **Weak-topics view** — always-visible sidebar or tab showing current topic statuses, updating reactively from each `/api/answer` response; a "practise weak topics" button that feeds into the question/answer screen in that restricted mode.
-6. **Ask-anything box** — small persistent input ("ask something about your material") separate from the Q&A flow, calling `/api/ask`.
-7. **Delete-material control** — visible button (settings area or header), calls `DELETE /api/material`, resets UI to screen 1.
+1. **Material library** — lists every upload in the session, lets the learner switch active material, add another, or delete only the selected material. Each entry keeps its own topics and quiz history.
+2. **Upload screen** — file picker for one document or up to 10 JPEG/PNG photos (20 MB each, 50 MB total). Photos are optimized client-side to fit within the 4 MB server request limit. The screen also has a paste-text textarea and URL tab; each successful upload creates a new material rather than replacing an existing one.
+3. **Topic overview** — list of topics from the active material, each showing `status` (unseen/ok/weak) as a badge. Entry point to "start a topic" or "practise weak topics".
+4. **Question/Answer screen** — question text, a progress indicator, answer text box, submit button, and mic button. All requests carry the active `materialId`.
+5. **Feedback panel** — appears after submission: score, right/missing text, citation block (quoted text + page/section reference) — shown inline, not a separate navigation.
+6. **Weak-topics view** — shows statuses for the active material only.
+7. **Ask-anything box** — separate from Q&A and scoped to the active material.
+8. **Delete-material control** — deletes the selected material and its own history without affecting other materials.
 
 State management: React state/context at the page level is sufficient (no need for Redux/Zustand at this scope) — `Session` summary (topics + statuses) held client-side and refreshed from each API response rather than re-fetched separately.
 
@@ -184,7 +188,7 @@ README.md
   - All generation calls (`lib/gemini.ts`) must be invoked one at a time — never fan out parallel calls across topics/questions, since 15 RPM will 429 under concurrency.
   - Chunk embedding (`lib/chunking.ts` → `lib/gemini.ts`) must batch multiple chunks per request rather than one request per chunk, since a single long document can otherwise consume most of the embedding quota in one upload.
   - Keep the model name behind one exported constant (e.g. `GENERATION_MODEL` in `lib/gemini.ts`) rather than inlined per call site, so swapping between `gemini-3.1-flash-lite` and `gemini-3.5-flash-lite` (or up to `gemini-3.8-flash` if output quality demands it) during testing stays a one-line change.
-- **Session save-back is now a required pattern, not automatic.** The single most likely new bug class after this architecture change: a route mutates `session.*` and returns a response without `await saveSession(session)` first, so the change silently doesn't persist. Code review every route touching session state against this specifically.
+- **Session save-back is required, not automatic.** Material-record changes use `await saveMaterial(session, material)`; index-only changes use `await saveSession(session)`. Review every route touching session state against this distinction.
 - **Upstash free-tier quota (500K commands/month) is not expected to be a real constraint** at this app's scale (a handful of sessions, a few reads/writes per request) — Gemini's 15 RPM remains the binding constraint in the system, not Redis.
 - **OCR adds generation calls that compete with the same 15 RPM budget.** A multi-image upload (e.g. 5 photographed pages) costs 5 generation calls just for transcription, before topic extraction even runs — issue these serially like everything else, and be aware a large multi-image upload could meaningfully eat into the RPD budget faster than a single PDF upload would.
 - **OCR model preflight passed.** One genuine handwritten-note photo was accepted by `gemini-3.5-flash-lite` and returned a substantial transcription. Multi-image quality and unreadable-image fallback still need the Track A self-test.

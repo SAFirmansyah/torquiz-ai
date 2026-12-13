@@ -2,7 +2,7 @@
 
 Derived from `product-spec.md`. This doc breaks the spec down into concrete functional requirements (FR), non-functional requirements (NFR), the data model, and API surface — the level needed to start building against, not just agreeing on direction.
 
-> **Update**: session storage is now Redis-backed (Upstash, free tier), not in-memory — see design-doc.md section 2 for the full rationale (Render's free tier required card verification; Vercel serverless can't reliably keep an in-memory `Map` alive across requests). This changes FR1.5 and FR8.2 below, and the data model's storage description in section 3. No FR/NFR numbering changed, only wording.
+> **Update**: session storage is Redis-backed (Upstash), and learners can retain multiple independent materials in one session. See design-doc.md section 2 for storage rationale and the data model/API updates below.
 
 ## 1. Functional Requirements
 
@@ -17,6 +17,7 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 - FR1.8: If extraction yields no usable text (e.g. scanned/image-only PDF, unsupported binary file), show an explicit error and do not proceed to topic extraction (see FR-Fallback1).
 - FR1.9 (bonus, from the brief's official "stand out" list): Learner can upload one or more photos/scans of handwritten or printed notes (JPEG/PNG). Server sends each image to Gemini's multimodal vision capability with a transcription instruction, then feeds the resulting text through the same chunking/embedding/topic-extraction pipeline as any other text source (FR1.5–FR1.7) — OCR is purely a front-end-of-pipeline concern, not a parallel system. Each image is treated as one "page" for citation purposes (location.page = image index in upload order), consistent with how PDF pages are cited.
 - FR1.10: If a photo's transcription comes back empty, clearly garbled (e.g. mostly non-linguistic noise), or fails outright, treat it the same as FR1.8 — show an explicit "couldn't read this clearly, try a clearer photo or paste your notes" error and do not proceed to topic extraction for that image (see FR-Fallback7). A partially-readable multi-image upload should still proceed using whatever images transcribed successfully, rather than failing the whole upload over one bad photo.
+- FR1.11: Learner can add multiple independent materials over time. Adding a material must not replace existing materials, topics, questions, or attempt history; each material has its own topic list and tutoring state, and the learner can switch between them.
 
 ### FR2 — Question generation
 - FR2.1: For a given topic, server retrieves that topic's associated chunks and generates a **batch of up to 5 questions in a single call**, all grounded only in those chunks. The client serves them to the learner one at a time from this prefetched batch (instant "next question," no per-question round-trip) and requests a new batch only once the current one is exhausted or the learner switches topic/mode.
@@ -56,8 +57,8 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 - FR7.4: If transcription fails or returns empty, show a clear inline message in the text box area (not a silent blank) and let the learner type manually instead.
 
 ### FR8 — Data control
-- FR8.1: Learner has a visible "delete my material" action that clears uploaded content, chunks/embeddings, topic list, and weak-topic history for the current session.
-- FR8.2: Session data (material, chunks, topics, weak-topic tallies) lives only in the Redis-backed session store, keyed by a client-held session token — no account/login, nothing identifies the learner across sessions. Each session key carries a TTL (e.g. 24h, refreshed on activity) so abandoned sessions expire automatically rather than accumulating indefinitely; this is in addition to, not instead of, the explicit delete action in FR8.1.
+- FR8.1: Learner can delete one selected material and its chunks/embeddings, topics, questions, attempts, and weak-topic history without deleting other materials in the session.
+- FR8.2: Session data (materials and their independent quiz state) lives only in the Redis-backed session store, keyed by a client-held session token — no account/login, nothing identifies the learner across sessions. The session index and each material record carry a TTL (24h, refreshed on activity) so abandoned data expires automatically; this is in addition to explicit per-material deletion.
 
 ## 2. Non-Functional Requirements
 
@@ -69,22 +70,38 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
   - Embedding calls must be batched (multiple chunks per API call, not one call per chunk) — a single 20-page PDF can produce 80–120 chunks, which would burn most of the embedding RPM/RPD budget in one upload if embedded one-at-a-time.
   - 500 generation requests/day is enough for a demo and judge testing, but tight enough to actively monitor during development — repeated manual testing while building can burn through it faster than expected, so check the AI Studio usage dashboard periodically while developing, not just before submission.
   - If a limit is hit despite this, show a graceful "rate limited, try again shortly" message rather than a raw error.
-  - Upstash Redis's free tier (500K commands/month, 10,000 commands/sec throughput, 250MB storage, confirmed no card required) is not expected to be a constraint at hackathon scale — one session read + one save-back per mutating request is well within this, so Redis is not the bottleneck; Gemini's 15 RPM remains the tightest constraint in the system.
+  - Each material is stored under its own Redis key so embedding payloads are not combined into one oversized session value. Total Redis storage still grows linearly with retained materials and is bounded by the database quota and 24-hour session TTL.
 - NFR4 — **No fabricated citations**: anywhere a citation is shown, it must trace to an actual stored chunk — never a generated-looking but unverified string.
 - NFR5 — **Readable, committed-incrementally code**: per the engineering rubric criterion, commit history should show real incremental progress, not one final commit.
 
-## 3. Data model (session-scoped, stored in Upstash Redis — one JSON value per session key, TTL-expiring)
+## 3. Data model (session-scoped, stored in Upstash Redis — lightweight session index plus one TTL-expiring record per material)
 
 ```
 Session {
   id: string                  // client-held token, no login
   language: "en" | "id"
-  material: {
-    sourceType: "pdf" | "text" | "url" | "image"  // non-PDF documents are ingested as "text"; photos/scans as "image" (FR1.9)
-    rawText: string
-    chunks: Chunk[]
-  }
+  activeMaterialId: string | null
+  materials: MaterialSummary[] // index only; full material records use separate Redis keys
+}
+
+MaterialSummary {
+  materialId: string
+  name: string
+  sourceType: "pdf" | "text" | "url" | "image"
+  createdAt: string
+  chunkCount: number
+  topicCount: number
+}
+
+Material {
+  id: string
+  name: string
+  createdAt: string
+  sourceType: "pdf" | "text" | "url" | "image"
+  rawText: string
+  chunks: Chunk[]
   topics: Topic[]
+  questions: Record<string, Question>
   history: Attempt[]
 }
 
@@ -98,6 +115,7 @@ Chunk {
 
 Topic {
   id: string
+  materialId: string
   name: string
   chunkIds: string[]
   status: "unseen" | "ok" | "weak"
@@ -106,6 +124,7 @@ Topic {
 
 Question {
   id: string
+  materialId: string
   topicId: string
   text: string
   sourceChunkIds: string[]
@@ -114,27 +133,30 @@ Question {
 
 Attempt {
   questionId: string
+  materialId: string
   topicId: string
   answerText: string
   answerSource: "typed" | "voice"
   score: number
   whatWasRight: string
   whatWasMissing: string
-  citation: { chunkId: string, quote: string, location: object }
+  citation: { chunkId: string, quote: string, location: object } | null
   timestamp: string
 }
 ```
 
-**Note for implementers**: unlike an in-memory `Map`, a `Session` read from Redis is a plain deserialized object, not a live reference — mutating it in route code does **not** persist automatically. Every code path that changes `session.*` (adding a question, recording an attempt, updating topic status, clearing material) must explicitly write the session back (e.g. `await saveSession(session)`) before the response is returned. See design-doc.md section 2 for the exact interface shape.
+**Note for implementers**: the session key contains only the library index; each full material record is read/written separately. Mutations do not persist automatically: use `saveMaterial(session, material)` when a material changes and `saveSession(session)` when only session metadata changes. See design-doc.md section 2 for the exact interface shape and legacy-session migration.
 
 ## 4. API surface (indicative — adjust to actual framework conventions during build)
 
-- `POST /api/material` — upload a document (PDF/DOCX/DOC/TXT/MD/…), one or more images (JPEG/PNG, routed through OCR — FR1.9), or plain text → returns `{ topics: Topic[] }`, stores chunks/embeddings in session.
-- `POST /api/material/url` — submit a web page URL → same response shape as above (FR1.3, now committed, not stretch).
-- `DELETE /api/material` — clears all session material/topics/history (FR8).
-- `POST /api/question` — body `{ topicId, mode: "normal" | "weak-practice" }` → returns `{ questions: Question[] }`, a batch of up to 5 free-text questions (FR2.1), styles assigned round-robin, excluding any questions already asked for this topic (FR2.6).
-- `POST /api/answer` — body `{ questionId, answerText }` → runs marking → returns `Attempt` (score/right/missing/citation) and updated `Topic.status`.
-- `POST /api/ask` — body `{ questionText }` → free-form question → retrieval-gated answer or "not covered" response (FR5).
+- `GET /api/material` — returns the material library and active material ID; `GET /api/material?materialId=...` returns one material's topics/questions/attempts.
+- `POST /api/material` — upload a document, image(s), or plain text (optional `name`) → creates a new independent material and returns its ID and topics.
+- `POST /api/material/url` — submit a web page URL (optional `name`) → creates a new independent material (FR1.3).
+- `PATCH /api/material` — body `{ materialId }` → selects the active material.
+- `DELETE /api/material?materialId=...` — deletes only the selected material and its tutoring history (FR8).
+- `POST /api/question` — body `{ materialId, topicId?, mode }` → returns a batch of up to 5 questions scoped to that material.
+- `POST /api/answer` — body `{ materialId, questionId, answerText }` → marks only against that material's chunks.
+- `POST /api/ask` — body `{ materialId, questionText }` → retrieval-gated answer using only that material, or "not covered" response (FR5).
 - `POST /api/transcribe` — body: audio chunk/stream → returns partial/final transcript text (FR7), consumed client-side to populate the answer box live.
 
 ## 5. Fallback requirements (mirrors spec section 7, stated as testable conditions)

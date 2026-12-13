@@ -1,9 +1,10 @@
 import { extractJson, generate, isRateLimitError } from "@/lib/gemini";
 import { markingPrompt, type SourceChunk } from "@/lib/prompts/tutor";
 import {
+  getMaterial,
   getOrCreateSession,
   getSessionId,
-  saveSession,
+  saveMaterial,
   withSessionCookie,
 } from "@/lib/sessionStore";
 import type {
@@ -135,7 +136,7 @@ function computeStatus(topic: Topic, history: Attempt[]): TopicStatus {
 
 /**
  * POST /api/answer
- * Body: { questionId: string, answerText: string, answerSource?: "typed" | "voice", language?: "en" | "id" }
+ * Body: { materialId: string, questionId: string, answerText: string, answerSource?: "typed" | "voice", language?: "en" | "id" }
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);
@@ -164,12 +165,20 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const questionId = body.questionId;
+  const materialId = body.materialId;
+  if (typeof materialId !== "string" || materialId.length === 0) {
+    return fail("bad_request", "materialId is required.", 400);
+  }
+  const material = await getMaterial(session, materialId);
+  if (!material) {
+    return fail("not_found", "Material not found.", 404);
+  }
   if (typeof questionId !== "string" || questionId.length === 0) {
     return fail("bad_request", "questionId is required.", 400);
   }
 
-  const question = session.questions[questionId];
-  if (!question) {
+  const question = material.questions[questionId];
+  if (!question || question.materialId !== material.id) {
     return fail("not_found", "Question not found.", 404);
   }
 
@@ -182,14 +191,11 @@ export async function POST(request: Request): Promise<Response> {
   const answerSource: AnswerSource =
     body.answerSource === "voice" ? "voice" : "typed";
 
-  const topic = session.topics.find((t) => t.id === question.topicId);
+  const topic = material.topics.find(
+    (t) => t.id === question.topicId && t.materialId === material.id,
+  );
   if (!topic) {
     return fail("not_found", "Topic for this question no longer exists.", 404);
-  }
-
-  const material = session.material;
-  if (!material) {
-    return fail("not_found", "Source material is no longer available.", 404);
   }
 
   const chunkById = new Map<string, Chunk>(
@@ -259,6 +265,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const attempt: Attempt = {
     questionId: question.id,
+    materialId: material.id,
     topicId: question.topicId,
     answerText,
     answerSource,
@@ -268,7 +275,7 @@ export async function POST(request: Request): Promise<Response> {
     citation,
     timestamp: new Date().toISOString(),
   };
-  session.history.push(attempt);
+  material.history.push(attempt);
 
   // Update the running tally (FR4.1) and recompute status (FR4.2).
   if (score >= CORRECT_THRESHOLD) {
@@ -278,8 +285,8 @@ export async function POST(request: Request): Promise<Response> {
   } else {
     topic.attempts.wrong += 1;
   }
-  topic.status = computeStatus(topic, session.history);
-  await saveSession(session);
+  topic.status = computeStatus(topic, material.history);
+  await saveMaterial(session, material);
 
   return respond({ attempt, topic });
 }

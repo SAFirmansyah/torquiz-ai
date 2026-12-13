@@ -45,6 +45,7 @@ export default function UploadForm({
 
   const [mode, setMode] = useState<UploadMode>("file");
   const [files, setFiles] = useState<File[]>([]);
+  const [materialName, setMaterialName] = useState("");
   const [text, setText] = useState("");
   const [url, setUrl] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -133,13 +134,15 @@ export default function UploadForm({
       let result: MaterialResponse;
       if (mode === "url") {
         result = await postJson<MaterialResponse>("/api/material/url", {
-              url: url.trim(),
-              language,
-            });
+          url: url.trim(),
+          language,
+          name: materialName.trim(),
+        });
       } else if (mode === "text") {
         const form = new FormData();
         form.append("text", text.trim());
         form.append("language", language);
+        form.append("name", materialName.trim());
         result = await postForm<MaterialResponse>("/api/material", form);
       } else {
         const form = new FormData();
@@ -151,6 +154,7 @@ export default function UploadForm({
         }
         for (const file of uploadFiles) form.append("file", file);
         form.append("language", language);
+        form.append("name", materialName.trim());
         result = await postForm<MaterialResponse>("/api/material", form);
       }
       onUploaded(result);
@@ -215,6 +219,24 @@ export default function UploadForm({
       </div>
 
       <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-4" noValidate>
+        <div>
+          <label
+            htmlFor="material-name"
+            className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
+          >
+            {copy.materialNameLabel}
+          </label>
+          <input
+            id="material-name"
+            type="text"
+            value={materialName}
+            onChange={(event) => setMaterialName(event.target.value)}
+            placeholder={copy.materialNamePlaceholder}
+            maxLength={160}
+            disabled={busy}
+            className="mt-2 w-full rounded-2xl border border-zinc-300 bg-white px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+          />
+        </div>
         {mode === "file" ? (
           <div
             onDragOver={(event) => {
