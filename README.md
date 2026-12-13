@@ -4,6 +4,9 @@ Torquiz AI turns study material into a grounded practice tutor. Add documents,
 photo notes, or pasted text; review the topics it finds; answer questions; and
 get feedback tied to the source material.
 
+- **Live app:** [torquiz-ai.vercel.app](https://torquiz-ai.vercel.app)
+- **YouTube demo:** [Watch the demo](https://youtu.be/oPaUeMXl0Y0)
+
 ## What it does
 
 - **Add and organize materials.** Upload a PDF, DOCX, legacy DOC, supported
