@@ -21,8 +21,8 @@ exact page or section it came from.
 - **Ask anything** — a separate free-form box over your material; questions
   with no supporting chunk get an honest "not covered" reply instead of a
   hallucinated answer (FR5).
-- **English / Indonesian** — switch language at any time; every request sends
-  the current choice (FR6).
+- **Eight languages** — switch between English, Indonesian, Malay, Hindi,
+  Simplified Chinese, Thai, Vietnamese, and Tagalog at any time (FR6).
 - **Spoken answers (bonus)** — record with the mic; the cumulative recording is
   transcribed every few seconds and the transcript lands in the same editable
   textarea as typing. Submission always uses the normal marking pipeline

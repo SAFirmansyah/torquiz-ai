@@ -1,4 +1,5 @@
 import type { ChunkLocation, Language } from "@/types";
+import { languageName } from "@/lib/languages";
 
 /** Minimal chunk shape a prompt needs; Chunk and ChunkDraft both satisfy it. */
 export interface PromptChunk {
@@ -11,11 +12,13 @@ export interface PromptChunk {
 export const NOT_COVERED: Record<Language, string> = {
   en: "This isn't covered in your uploaded material.",
   id: "Ini tidak tercakup dalam materi yang kamu unggah.",
+  ms: "Perkara ini tidak diliputi dalam bahan yang anda muat naik.",
+  hi: "यह आपके अपलोड किए गए अध्ययन-सामग्री में शामिल नहीं है।",
+  "zh-CN": "您上传的学习材料中未涵盖此内容。",
+  th: "เนื้อหานี้ไม่มีอยู่ในเอกสารที่คุณอัปโหลด",
+  vi: "Nội dung này không có trong tài liệu bạn đã tải lên.",
+  tl: "Hindi ito saklaw ng materyal na in-upload mo.",
 };
-
-function languageName(language: Language): "English" | "Indonesian" {
-  return language === "id" ? "Indonesian" : "English";
-}
 
 function formatLocation(location: ChunkLocation): string {
   if (location.page != null) return `page ${location.page}`;

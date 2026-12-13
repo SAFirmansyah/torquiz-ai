@@ -46,9 +46,9 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 - FR5.3: If retrieval does clear the threshold, answer normally using only the retrieved chunk(s), same grounding rule as FR3.3.
 
 ### FR6 — Language selection
-- FR6.1: Learner selects a language (English or Indonesian) at or before material upload; selection is changeable at any time during the session.
+- FR6.1: Learner selects English, Indonesian, Malay, Hindi, Simplified Chinese, Thai, Vietnamese, or Tagalog at or before material upload; selection is changeable at any time during the session.
 - FR6.2: All learner-facing generated text — topic names, questions, marking feedback, out-of-material message, UI copy where feasible — respects the selected language.
-- FR6.3: Changing language mid-session does not require re-uploading material; only new generations (new questions, new marking) use the newly selected language — this must be demonstrably visible to pass judge test #4.
+- FR6.3: Changing language mid-session does not require re-uploading material. Existing generated questions across the learner's materials are translated to the newly selected language while retaining their IDs and attempt history; new questions and marking feedback use that language. This must be demonstrably visible to pass judge test #4.
 
 ### FR7 — Spoken answers (bonus)
 - FR7.1: Learner can start/stop a voice recording from the answer input area.
@@ -79,7 +79,7 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 ```
 Session {
   id: string                  // client-held token, no login
-  language: "en" | "id"
+  language: "en" | "id" | "ms" | "hi" | "zh-CN" | "th" | "vi" | "tl"
   activeMaterialId: string | null
   materials: MaterialSummary[] // index only; full material records use separate Redis keys
 }
@@ -128,7 +128,8 @@ Question {
   topicId: string
   text: string
   sourceChunkIds: string[]
-  language: "en" | "id"
+  language: "en" | "id" | "ms" | "hi" | "zh-CN" | "th" | "vi" | "tl"
+  translations?: Partial<Record<Language, string>>
 }
 
 Attempt {
@@ -155,6 +156,7 @@ Attempt {
 - `PATCH /api/material` — body `{ materialId }` → selects the active material.
 - `DELETE /api/material?materialId=...` — deletes only the selected material and its tutoring history (FR8).
 - `POST /api/question` — body `{ materialId, topicId?, mode }` → returns a batch of up to 5 questions scoped to that material.
+- `POST /api/question/translate` — body `{ language }` → translates saved questions in all materials to that language, retaining question IDs and quiz history, and persists the session language.
 - `POST /api/answer` — body `{ materialId, questionId, answerText }` → marks only against that material's chunks.
 - `POST /api/ask` — body `{ materialId, questionText }` → retrieval-gated answer using only that material, or "not covered" response (FR5).
 - `POST /api/transcribe` — body: audio chunk/stream → returns partial/final transcript text (FR7), consumed client-side to populate the answer box live.
@@ -175,7 +177,7 @@ Attempt {
 1. Upload README's sample PDF → answer 5 questions (mix of good/bad answers) → each gets a score + right/missing + citation that matches the actual source text.
 2. Upload an unseen 10–20pg document (PDF or another supported format) → generated questions are verifiably about that document's content (spot-check against the extracted topics).
 3. Ask a question clearly outside the uploaded material → get the "not covered" message, not a general-knowledge answer.
-4. Switch language mid-session → next generated question and its marking feedback are in the new language.
+4. Generate questions, switch language mid-session, and verify existing questions across the library change language without losing their IDs or attempt history; new questions and marking feedback use the selected language. Switch back and verify the same behavior in reverse.
 5. Deliberately answer two questions on the same topic incorrectly → that topic's status visibly flips to "weak" without a page reload.
 
 All six must pass as a manual pre-submission checklist, not just be "implemented in code." Run this checklist against the **deployed Vercel link**, not just localhost — see design-doc.md section 7.

@@ -1,5 +1,6 @@
 import { embedOne, extractJson, generate, isRateLimitError } from "@/lib/gemini";
 import { buildAskPrompt, NOT_COVERED } from "@/lib/prompts/ask";
+import { isLanguage } from "@/lib/languages";
 import { SIMILARITY_THRESHOLD, topKChunks } from "@/lib/retrieval";
 import {
   getMaterial,
@@ -8,17 +9,13 @@ import {
   saveSession,
   withSessionCookie,
 } from "@/lib/sessionStore";
-import type { ApiError, AskResponse, Chunk, Citation, Language } from "@/types";
+import type { ApiError, AskResponse, Chunk, Citation } from "@/types";
 
 /**
  * Number of chunks retrieved for a free-form question.
  * TODO(user): tune together with SIMILARITY_THRESHOLD during integration.
  */
 const TOP_K = 4;
-
-function isLanguage(value: unknown): value is Language {
-  return value === "en" || value === "id";
-}
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -81,7 +78,7 @@ function parseAnswer(raw: string, retrieved: Chunk[]): ParsedAnswer | null {
 
 /**
  * POST /api/ask
- * Body: { materialId: string, questionText: string, language?: "en" | "id" }
+ * Body: { materialId: string, questionText: string, language?: Language }
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);

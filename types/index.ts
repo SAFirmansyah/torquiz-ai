@@ -1,7 +1,15 @@
 // Shared domain types for the Grounded Personal Tutor.
 // Frozen after Stage 0: later changes must be additive only.
 
-export type Language = "en" | "id";
+export type Language =
+  | "en"
+  | "id"
+  | "ms"
+  | "hi"
+  | "zh-CN"
+  | "th"
+  | "vi"
+  | "tl";
 
 export type SourceType = "pdf" | "text" | "url" | "image";
 
@@ -46,6 +54,7 @@ export interface Question {
   text: string;
   sourceChunkIds: string[];
   language: Language;
+  translations?: Partial<Record<Language, string>>;
 }
 
 export interface Citation {
@@ -122,6 +131,10 @@ export interface QuestionResponse {
   questions: Question[];
   topic: Topic;
   sourceText: string;
+}
+
+export interface QuestionTranslationResponse {
+  questionsByMaterial: Record<string, Question[]>;
 }
 
 export interface AnswerResponse {

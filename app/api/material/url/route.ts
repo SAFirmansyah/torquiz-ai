@@ -1,16 +1,13 @@
 import { chunkText } from "@/lib/chunking";
 import { ingestMaterial } from "@/lib/materialIngestion";
 import { extractWebpageText } from "@/lib/webpage";
+import { isLanguage } from "@/lib/languages";
 import {
   getOrCreateSession,
   getSessionId,
   withSessionCookie,
 } from "@/lib/sessionStore";
-import type { ApiError, Language } from "@/types";
-
-function isLanguage(value: unknown): value is Language {
-  return value === "en" || value === "id";
-}
+import type { ApiError } from "@/types";
 
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);

@@ -62,7 +62,7 @@ These updates supersede the single-material session and delete-all assumptions i
 - [x] `/app/api/material/route.ts` GET/PATCH/DELETE — list/detail materials, select active ID, and delete one material without clearing others (FR8)
 - [ ] Fallback: unreadable/scanned PDF or unsupported binary → typed error, no topic extraction attempted, no save needed (FR1.8, FR-Fallback1)
 - [ ] `/lib/retrieval.ts` — cosine similarity top-k over a session's chunk embeddings
-- [ ] `/lib/prompts/ask.ts` — free-form "ask anything" grounding prompt + the fixed "not covered" strings (English + Indonesian)
+- [x] `/lib/prompts/ask.ts` — free-form "ask anything" grounding prompt + fixed "not covered" strings for every supported language
 - [ ] `/app/api/ask/route.ts` POST — `await getOrCreateSession()` (read-only, no save needed) → embed question → retrieve → below-threshold returns fixed message with **no generation call**; above-threshold calls generation scoped to retrieved chunks only (FR5)
 - [ ] Pick an initial similarity threshold; flag it clearly as "needs tuning against real material" for the integration phase
 - [ ] **Self-test** (no UI needed yet — call routes directly via curl/Postman/a script): upload the README sample PDF, confirm topics come back sensible; upload a second unrelated PDF, confirm topics differ; ask an out-of-scope question, confirm the "not covered" message fires without a generation call in the logs; confirm a second request against the same session cookie still sees the uploaded material (proves the Redis save/read round-trip actually works, not just that the first request succeeded)
@@ -77,6 +77,8 @@ These updates supersede the single-material session and delete-all assumptions i
 
 - [ ] `/lib/prompts/tutor.ts` — **batched** question-generation prompt (requests up to 5 free-text questions in one call, each assigned a style round-robin by the caller — FR2.1/FR2.2/FR2.5 — structured JSON array output, not a single string) and marking prompt (score/right/missing/citation structured output, language-parameterized)
 - [x] `/app/api/question/route.ts` POST `{ materialId, topicId, mode }` — retrieve topic chunks and prior questions only from that material; save the batch with `saveMaterial` (FR2)
+- [x] `/app/api/question/translate/route.ts` — translate saved questions across materials on language change while preserving IDs and attempts (FR6.3)
+- [x] Language selector updates existing question text and session language; disables conflicting quiz mutations during translation and restores the previous language on failure (FR6.3)
 - [ ] Fallback: batch comes back with fewer than 5 valid questions → serve what was returned; only error if the batch is completely empty (FR-Fallback6)
 - [x] `/app/api/answer/route.ts` POST `{ materialId, questionId, answerText }` — fetch chunks and update history/tallies only within that material; save with `saveMaterial` (FR3)
 - [ ] Fallback: structured output fails to parse twice → return score without a fabricated citation; still save the session, since the attempt/tally update already happened (FR3.5, FR-Fallback4)
@@ -101,7 +103,7 @@ These updates supersede the single-material session and delete-all assumptions i
 - [ ] `/app/api/transcribe/route.ts` — send recorded audio to Groq Whisper via `/lib/groq.ts`, return transcript text (FR7)
 - [ ] Mic button + live recording UI inside `AnswerBox` — transcript streams into the same text box as typed answers, editable before submit (matches the Claude-voice-input UX pattern)
 - [ ] Fallback: transcription fails/empty → clear inline message in the box (FR7.4, FR-Fallback5)
-- [ ] Wire language selector state through to every API call site (final `fetch` calls will point at Track A/B's real routes once merged)
+- [x] Wire language selector state through to every API call site, including the supported locale codes
 - [ ] Set up **Vercel** deployment (standard serverless, per design-doc.md section 7) — can start this anytime, independent of app code being finished. Set `GEMINI_API_KEY`, `GROQ_API_KEY`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` in Vercel's project environment variables (check whether Vercel's Storage tab offers native Upstash provisioning first — may set the last two automatically).
 - [ ] Draft README structure (what it does, how to run, how AI is used) — fill in specifics once the merged app is stable
 - [ ] **Self-test**: full UI click-through using fixture data, confirm every screen renders correctly and the voice-to-text UX works end-to-end against the real Groq transcription call

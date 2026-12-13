@@ -23,7 +23,7 @@ A learner (student, or anyone self-studying from a specific document) who has on
 3. **Free-text answer marking** — learner types an answer; the system returns a score, what was right, what was missing, and a direct quote/page (or section) reference from the material backing the marking.
 4. **Weak-topics view** — a visible per-topic score/status that updates immediately after each answer, plus a "practise my weak topics" mode that pulls questions only from topics currently flagged weak.
 5. **Honest out-of-material answer** — if the learner asks something the retrieval step can't find reasonable support for in the material, the tutor says plainly "this isn't covered in your material" instead of answering from general knowledge.
-6. **Language selection** — learner picks the question/feedback language; **English and Indonesian** for MVP. All generation prompts (topics, questions, marking, feedback) are language-parameterized from one template set, not duplicated per language.
+6. **Language selection** — learner picks the question/feedback language from English, Indonesian, Malay, Hindi, Simplified Chinese, Thai, Vietnamese, and Tagalog. All generation prompts (topics, questions, marking, feedback) are language-parameterized from one template set, not duplicated per language.
 
 ## 4b. Bonus feature (one, deliberately scoped)
 

@@ -14,7 +14,9 @@ interface AnswerBoxProps {
   question: Question;
   language: Language;
   initialAnswer: string;
+  disabled?: boolean;
   onDraftChange: (questionId: string, answer: string) => void;
+  onSubmittingChange: (submitting: boolean) => void;
   onAnswered: (response: AnswerResponse) => void;
 }
 
@@ -28,7 +30,9 @@ export default function AnswerBox({
   question,
   language,
   initialAnswer,
+  disabled = false,
   onDraftChange,
+  onSubmittingChange,
   onAnswered,
 }: AnswerBoxProps) {
   const copy = COPY[language];
@@ -184,9 +188,10 @@ export default function AnswerBox({
   ): Promise<void> {
     event.preventDefault();
     const text = answerText.trim();
-    if (text.length === 0 || submitting || isRecording) return;
+    if (text.length === 0 || submitting || isRecording || disabled) return;
 
     setSubmitting(true);
+    onSubmittingChange(true);
     setSubmitError(null);
     try {
       const response = await postJson<AnswerResponse>("/api/answer", {
@@ -201,6 +206,7 @@ export default function AnswerBox({
       setSubmitError(errorMessage(error, copy));
     } finally {
       setSubmitting(false);
+      onSubmittingChange(false);
     }
   }
 
@@ -223,7 +229,7 @@ export default function AnswerBox({
             if (isRecording) stopRecording();
             else void startRecording();
           }}
-          disabled={submitting}
+          disabled={submitting || disabled}
           aria-pressed={isRecording}
           aria-label={isRecording ? copy.stop : copy.record}
           className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 ${
@@ -266,7 +272,7 @@ export default function AnswerBox({
           }}
           placeholder={copy.answerPlaceholder}
           rows={4}
-          disabled={submitting}
+          disabled={submitting || disabled}
           aria-describedby={`answer-hints-${question.id}`}
           className="w-full resize-y rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm leading-7 text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
         />
@@ -313,7 +319,10 @@ export default function AnswerBox({
           <button
             type="submit"
             disabled={
-              submitting || isRecording || answerText.trim().length === 0
+              submitting ||
+              disabled ||
+              isRecording ||
+              answerText.trim().length === 0
             }
             className="inline-flex items-center gap-2 rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
           >

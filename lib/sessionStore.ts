@@ -1,5 +1,6 @@
 import { getRedis, SESSION_TTL_SECONDS } from "@/lib/redis";
 import { toMaterialSummary } from "@/lib/materials";
+import { isLanguage } from "@/lib/languages";
 import type {
   Attempt,
   Language,
@@ -46,7 +47,7 @@ function isStoredSession(value: unknown): value is StoredSession {
   const record = value as Record<string, unknown>;
   return (
     typeof record.id === "string" &&
-    (record.language === "en" || record.language === "id") &&
+    isLanguage(record.language) &&
     Array.isArray(record.materials) &&
     record.materials.every(
       (value) => {
@@ -141,7 +142,7 @@ function migrateLegacySession(
   return {
     session: {
       id: sessionId,
-      language: legacy.language === "id" ? "id" : "en",
+      language: isLanguage(legacy.language) ? legacy.language : "en",
       materials: material ? [toMaterialSummary(material)] : [],
       activeMaterialId: material?.id ?? null,
     },

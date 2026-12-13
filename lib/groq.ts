@@ -13,7 +13,7 @@ function getClient(): Groq {
 }
 
 export interface TranscribeOptions {
-  /** ISO-639-1 language hint, e.g. "en" or "id". */
+  /** Whisper's ISO-639-1 language hint, e.g. "en", "id", or "zh". */
   language?: string;
   prompt?: string;
 }

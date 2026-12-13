@@ -1,4 +1,5 @@
 import { transcribe } from "@/lib/groq";
+import { isLanguage, transcriptionLanguageCode } from "@/lib/languages";
 
 function transcriptionFailed(message: string): Response {
   return Response.json(
@@ -9,7 +10,7 @@ function transcriptionFailed(message: string): Response {
 
 /**
  * POST /api/transcribe
- * multipart/form-data: { audio: Blob, language?: "en" | "id" }
+ * multipart/form-data: { audio: Blob, language?: Language }
  * Returns { text } or 422 { error: "transcription_failed", message }.
  */
 export async function POST(request: Request): Promise<Response> {
@@ -28,10 +29,9 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const languageValue = form.get("language");
-  const language =
-    typeof languageValue === "string" && languageValue.trim().length > 0
-      ? languageValue.trim()
-      : undefined;
+  const language = isLanguage(languageValue)
+    ? transcriptionLanguageCode(languageValue)
+    : undefined;
 
   try {
     const text = (

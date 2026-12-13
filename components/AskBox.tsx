@@ -9,13 +9,20 @@ import { formatLocation } from "./format";
 interface AskBoxProps {
   language: Language;
   materialId: string;
+  disabled?: boolean;
+  onAskingChange: (asking: boolean) => void;
 }
 
 type AskMessage =
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; response: AskResponse };
 
-export default function AskBox({ language, materialId }: AskBoxProps) {
+export default function AskBox({
+  language,
+  materialId,
+  disabled = false,
+  onAskingChange,
+}: AskBoxProps) {
   const copy = COPY[language];
 
   const [questionText, setQuestionText] = useState("");
@@ -34,7 +41,7 @@ export default function AskBox({ language, materialId }: AskBoxProps) {
   ): Promise<void> {
     event.preventDefault();
     const text = questionText.trim();
-    if (text.length === 0 || asking) return;
+    if (text.length === 0 || asking || disabled) return;
 
     const userMessageId = ++nextMessageId.current;
     setMessages((previous) => [
@@ -43,6 +50,7 @@ export default function AskBox({ language, materialId }: AskBoxProps) {
     ]);
     setQuestionText("");
     setAsking(true);
+    onAskingChange(true);
     setError(null);
     try {
       const result = await postJson<AskResponse>("/api/ask", {
@@ -59,6 +67,7 @@ export default function AskBox({ language, materialId }: AskBoxProps) {
       setError(errorMessage(askError, copy));
     } finally {
       setAsking(false);
+      onAskingChange(false);
     }
   }
 
@@ -155,12 +164,12 @@ export default function AskBox({ language, materialId }: AskBoxProps) {
             value={questionText}
             onChange={(event) => setQuestionText(event.target.value)}
             placeholder={copy.askPlaceholder}
-            disabled={asking}
+            disabled={asking || disabled}
             className="min-w-0 flex-1 rounded-full border border-zinc-300 bg-white px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
           />
           <button
             type="submit"
-            disabled={asking || questionText.trim().length === 0}
+            disabled={asking || disabled || questionText.trim().length === 0}
             className="inline-flex items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
           >
             {asking ? (

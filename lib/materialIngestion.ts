@@ -17,6 +17,17 @@ const EMBED_BATCH_SIZE = 16;
 const MIN_USABLE_TEXT_CHARS = 50;
 const MAX_TOPIC_ATTEMPTS = 2;
 
+const FALLBACK_TOPIC_LABELS: Record<Language, { page: string; section: string }> = {
+  en: { page: "Page", section: "Section" },
+  id: { page: "Halaman", section: "Bagian" },
+  ms: { page: "Halaman", section: "Bahagian" },
+  hi: { page: "पृष्ठ", section: "खंड" },
+  "zh-CN": { page: "第", section: "部分" },
+  th: { page: "หน้า", section: "ส่วน" },
+  vi: { page: "Trang", section: "Mục" },
+  tl: { page: "Pahina", section: "Seksyon" },
+};
+
 interface RawTopic {
   name: string;
   chunkIds: string[];
@@ -94,14 +105,13 @@ function fallbackTopics(chunks: ChunkDraft[], language: Language): RawTopic[] {
 
   return [...groups.entries()].map(([key, chunkIds]) => {
     const [kind, value] = key.split(":");
+    const labels = FALLBACK_TOPIC_LABELS[language];
     const name =
       kind === "page"
-        ? language === "id"
-          ? `Halaman ${value}`
-          : `Page ${value}`
-        : language === "id"
-          ? `Bagian ${value}`
-          : `Section ${value}`;
+        ? language === "zh-CN"
+          ? `${labels.page}${value}页`
+          : `${labels.page} ${value}`
+        : `${labels.section} ${value}`;
     return { name, chunkIds };
   });
 }

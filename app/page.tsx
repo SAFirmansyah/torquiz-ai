@@ -8,6 +8,7 @@ import type {
   MaterialResponse,
   MaterialSummary,
   QuestionResponse,
+  QuestionTranslationResponse,
   Topic,
 } from "@/types";
 import { postJson, requestJson } from "@/components/api";
@@ -53,6 +54,11 @@ export default function Home() {
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const [questionLoading, setQuestionLoading] = useState(false);
   const [questionError, setQuestionError] = useState<string | null>(null);
+  const [languageUpdating, setLanguageUpdating] = useState(false);
+  const [languageError, setLanguageError] = useState<string | null>(null);
+  const [answerSubmittingCount, setAnswerSubmittingCount] = useState(0);
+  const [uploadSubmitting, setUploadSubmitting] = useState(false);
+  const [askSubmitting, setAskSubmitting] = useState(false);
 
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -136,6 +142,58 @@ export default function Home() {
     );
   }
 
+  async function handleLanguageChange(nextLanguage: Language): Promise<void> {
+    if (
+      nextLanguage === language ||
+      languageUpdating ||
+      answerSubmittingCount > 0 ||
+      uploadSubmitting ||
+      askSubmitting ||
+      questionLoading ||
+      loadingMaterialId !== null ||
+      deleting
+    ) {
+      return;
+    }
+
+    const previousLanguage = language;
+    setLanguage(nextLanguage);
+    setLanguageError(null);
+    setQuestionError(null);
+    setLanguageUpdating(true);
+    try {
+      const response = await postJson<QuestionTranslationResponse>(
+        "/api/question/translate",
+        { language: nextLanguage },
+      );
+      setMaterialDetails((previous) => {
+        let next = previous;
+        for (const [materialId, questions] of Object.entries(
+          response.questionsByMaterial,
+        )) {
+          const current = previous[materialId];
+          if (!current) continue;
+          const questionsById = new Map(
+            questions.map((question) => [question.id, question]),
+          );
+          if (next === previous) next = { ...previous };
+          next[materialId] = {
+            ...current,
+            questions: current.questions.map(
+              (question) => questionsById.get(question.id) ?? question,
+            ),
+          };
+        }
+        return next;
+      });
+    } catch (error) {
+      setLanguage(previousLanguage);
+      setLanguageError(errorMessage(error, COPY[previousLanguage]));
+    } finally {
+      setLanguageUpdating(false);
+    }
+  }
+
   function handleUploaded(result: MaterialResponse): void {
     const summary: MaterialSummary = {
       materialId: result.materialId,
@@ -162,7 +220,15 @@ export default function Home() {
   }
 
   async function activateMaterial(materialId: string): Promise<void> {
-    if (questionLoading || loadingMaterialId || deleting) return;
+    if (
+      questionLoading ||
+      loadingMaterialId ||
+      deleting ||
+      languageUpdating ||
+      answerSubmittingCount > 0 ||
+      uploadSubmitting ||
+      askSubmitting
+    ) return;
     setMaterialError(null);
     setLoadingMaterialId(materialId);
     try {
@@ -198,7 +264,12 @@ export default function Home() {
     topicId: string | null,
     nextMode: QuestionMode,
   ): Promise<void> {
-    if (questionLoading) return;
+    if (
+      questionLoading ||
+      languageUpdating ||
+      askSubmitting ||
+      uploadSubmitting
+    ) return;
 
     setMode(nextMode);
     setActiveTopicId(topicId);
@@ -218,7 +289,13 @@ export default function Home() {
     topicId: string | null,
     nextMode: QuestionMode,
   ): Promise<void> {
-    if (questionLoading || !activeMaterialId) return;
+    if (
+      questionLoading ||
+      languageUpdating ||
+      askSubmitting ||
+      uploadSubmitting ||
+      !activeMaterialId
+    ) return;
     const targetMaterialId = activeMaterialId;
     setMode(nextMode);
     setQuestionError(null);
@@ -291,7 +368,13 @@ export default function Home() {
   }
 
   async function handleDelete(): Promise<void> {
-    if (!activeMaterialId) return;
+    if (
+      !activeMaterialId ||
+      languageUpdating ||
+      answerSubmittingCount > 0 ||
+      uploadSubmitting ||
+      askSubmitting
+    ) return;
     setDeleting(true);
     setDeleteError(null);
     setMaterialError(null);
@@ -402,15 +485,43 @@ export default function Home() {
             </button>
             <LanguageSelector
               language={language}
-              onChange={setLanguage}
+              onChange={(value) => void handleLanguageChange(value)}
               label={copy.languageLabel}
-              disabled={deleting}
+              disabled={
+                deleting ||
+                questionLoading ||
+                loadingMaterialId !== null ||
+                languageUpdating ||
+                answerSubmittingCount > 0 ||
+                uploadSubmitting ||
+                askSubmitting
+              }
             />
           </div>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        {languageUpdating ? (
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-800 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200"
+          >
+            <span
+              aria-hidden
+              className="size-4 animate-spin rounded-full border-2 border-indigo-300 border-t-indigo-700 dark:border-indigo-800 dark:border-t-indigo-300"
+            />
+            {copy.updatingQuestions}
+          </div>
+        ) : null}
+        {languageError ? (
+          <p
+            role="alert"
+            className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+          >
+            {languageError}
+          </p>
+        ) : null}
         {deleteError ? (
           <p
             role="alert"
@@ -437,7 +548,12 @@ export default function Home() {
           </div>
         ) : materials.length === 0 ? (
           <div className="mx-auto max-w-2xl">
-            <UploadForm language={language} onUploaded={handleUploaded} />
+            <UploadForm
+              language={language}
+              onUploaded={handleUploaded}
+              onSubmittingChange={setUploadSubmitting}
+              disabled={languageUpdating}
+            />
           </div>
         ) : (
           <div className="flex flex-col gap-6">
@@ -462,7 +578,13 @@ export default function Home() {
                         <button
                           type="button"
                           onClick={() => void handleDelete()}
-                          disabled={deleting}
+                          disabled={
+                            deleting ||
+                            languageUpdating ||
+                            answerSubmittingCount > 0 ||
+                            askSubmitting ||
+                            uploadSubmitting
+                          }
                           className="rounded-full bg-rose-600 px-2.5 py-1 font-semibold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {deleting ? copy.deleting : copy.delete}
@@ -470,7 +592,13 @@ export default function Home() {
                         <button
                           type="button"
                           onClick={() => setConfirmingDelete(false)}
-                          disabled={deleting}
+                          disabled={
+                            deleting ||
+                            languageUpdating ||
+                            answerSubmittingCount > 0 ||
+                            askSubmitting ||
+                            uploadSubmitting
+                          }
                           className="font-medium text-rose-700 hover:underline disabled:opacity-60 dark:text-rose-300"
                         >
                           {copy.cancel}
@@ -480,7 +608,13 @@ export default function Home() {
                       <button
                         type="button"
                         onClick={() => setConfirmingDelete(true)}
-                        disabled={deleting}
+                        disabled={
+                          deleting ||
+                          languageUpdating ||
+                          answerSubmittingCount > 0 ||
+                          askSubmitting ||
+                          uploadSubmitting
+                        }
                         className="rounded-full border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-600 transition-colors hover:border-rose-300 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-rose-800 dark:hover:text-rose-400"
                       >
                         {copy.deleteMaterial}
@@ -493,7 +627,11 @@ export default function Home() {
                     disabled={
                       questionLoading ||
                       deleting ||
-                      loadingMaterialId !== null
+                      loadingMaterialId !== null ||
+                      languageUpdating ||
+                      answerSubmittingCount > 0 ||
+                      askSubmitting ||
+                      uploadSubmitting
                     }
                     className="rounded-full bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
                   >
@@ -518,7 +656,11 @@ export default function Home() {
                           selected ||
                           questionLoading ||
                           loadingMaterialId !== null ||
-                          deleting
+                          deleting ||
+                          languageUpdating ||
+                          answerSubmittingCount > 0 ||
+                          askSubmitting ||
+                          uploadSubmitting
                         }
                         className={`flex min-w-48 max-w-64 flex-col items-start rounded-2xl border px-4 py-3 text-left transition-colors disabled:cursor-default ${
                           selected
@@ -601,7 +743,12 @@ export default function Home() {
                   topics={topics}
                   activeTopicId={activeTopicId}
                   onSelect={(topicId) => void startQuestion(topicId, "normal")}
-                  disabled={questionLoading}
+                  disabled={
+                    questionLoading ||
+                    languageUpdating ||
+                    askSubmitting ||
+                    uploadSubmitting
+                  }
                   language={language}
                 />
               </div>
@@ -620,7 +767,13 @@ export default function Home() {
                         mode,
                       )
                     }
-                    className="rounded-full bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+                    disabled={
+                      questionLoading ||
+                      languageUpdating ||
+                      askSubmitting ||
+                      uploadSubmitting
+                    }
+                    className="rounded-full bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {copy.retry}
                   </button>
@@ -672,6 +825,17 @@ export default function Home() {
                             question={question}
                             language={language}
                             initialAnswer={answerDrafts[question.id] ?? ""}
+                            disabled={
+                              questionLoading ||
+                              languageUpdating ||
+                              askSubmitting ||
+                              uploadSubmitting
+                            }
+                            onSubmittingChange={(submitting) => {
+                              setAnswerSubmittingCount((count) =>
+                                Math.max(0, count + (submitting ? 1 : -1)),
+                              );
+                            }}
                             onDraftChange={handleDraftChange}
                             onAnswered={handleAnswered}
                           />
@@ -683,7 +847,12 @@ export default function Home() {
                         <button
                           type="button"
                           onClick={handleNextBatch}
-                          disabled={questionLoading}
+                          disabled={
+                            questionLoading ||
+                            languageUpdating ||
+                            askSubmitting ||
+                            uploadSubmitting
+                          }
                           className="rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {copy.nextQuestion}
@@ -725,13 +894,20 @@ export default function Home() {
                 topics={topics}
                 language={language}
                 onPracticeWeak={() => void startQuestion(null, "weak-practice")}
-                disabled={questionLoading}
+                disabled={
+                  questionLoading ||
+                  languageUpdating ||
+                  askSubmitting ||
+                  uploadSubmitting
+                }
                 practising={questionLoading && mode === "weak-practice"}
               />
               <AskBox
                 key={material.materialId}
                 language={language}
                 materialId={material.materialId}
+                disabled={languageUpdating}
+                onAskingChange={setAskSubmitting}
               />
             </aside>
           </div>
@@ -770,7 +946,8 @@ export default function Home() {
                 <UploadForm
                   language={language}
                   onUploaded={handleUploaded}
-                  disabled={questionLoading || deleting}
+                  onSubmittingChange={setUploadSubmitting}
+                  disabled={questionLoading || deleting || languageUpdating}
                 />
               </div>
             </div>

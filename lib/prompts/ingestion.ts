@@ -1,4 +1,5 @@
 import type { ChunkLocation, Language } from "@/types";
+import { languageName } from "@/lib/languages";
 
 /** Minimal chunk shape a prompt needs; ChunkDraft and Chunk both satisfy it. */
 export interface PromptChunk {
@@ -13,10 +14,6 @@ export interface PromptChunk {
  * TODO(user): tune if topics are too coarse for long documents.
  */
 const MAX_PROMPT_CHUNK_CHARS = 1800;
-
-function languageName(language: Language): "English" | "Indonesian" {
-  return language === "id" ? "Indonesian" : "English";
-}
 
 function formatLocation(location: ChunkLocation): string {
   if (location.page != null) return `page ${location.page}`;

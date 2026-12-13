@@ -4,6 +4,7 @@ import {
   QUESTION_STYLES,
   type SourceChunk,
 } from "@/lib/prompts/tutor";
+import { isLanguage } from "@/lib/languages";
 import {
   getMaterial,
   getOrCreateSession,
@@ -12,12 +13,8 @@ import {
   saveSession,
   withSessionCookie,
 } from "@/lib/sessionStore";
-import type { ApiError, Chunk, Language, Question, Topic } from "@/types";
+import type { ApiError, Chunk, Question, Topic } from "@/types";
 import type { QuestionStyle } from "@/lib/prompts/tutor";
-
-function isLanguage(value: unknown): value is Language {
-  return value === "en" || value === "id";
-}
 
 function totalAttempts(topic: Topic): number {
   return topic.attempts.correct + topic.attempts.partial + topic.attempts.wrong;
@@ -25,7 +22,7 @@ function totalAttempts(topic: Topic): number {
 
 /**
  * POST /api/question
- * Body: { materialId: string, topicId?: string, mode?: "normal" | "weak-practice", language?: "en" | "id" }
+ * Body: { materialId: string, topicId?: string, mode?: "normal" | "weak-practice", language?: Language }
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);

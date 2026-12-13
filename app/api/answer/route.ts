@@ -1,5 +1,6 @@
 import { extractJson, generate, isRateLimitError } from "@/lib/gemini";
 import { markingPrompt, type SourceChunk } from "@/lib/prompts/tutor";
+import { isLanguage } from "@/lib/languages";
 import {
   getMaterial,
   getOrCreateSession,
@@ -13,7 +14,6 @@ import type {
   Attempt,
   Chunk,
   Citation,
-  Language,
   Topic,
   TopicStatus,
 } from "@/types";
@@ -21,10 +21,6 @@ import type {
 // TODO(user): tune score cutoffs (70/40) if marking feels too harsh or lenient.
 const CORRECT_THRESHOLD = 70;
 const PARTIAL_THRESHOLD = 40;
-
-function isLanguage(value: unknown): value is Language {
-  return value === "en" || value === "id";
-}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -136,7 +132,7 @@ function computeStatus(topic: Topic, history: Attempt[]): TopicStatus {
 
 /**
  * POST /api/answer
- * Body: { materialId: string, questionId: string, answerText: string, answerSource?: "typed" | "voice", language?: "en" | "id" }
+ * Body: { materialId: string, questionId: string, answerText: string, answerSource?: "typed" | "voice", language?: Language }
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);

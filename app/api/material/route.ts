@@ -4,6 +4,7 @@ import { isRateLimitError } from "@/lib/gemini";
 import { toMaterialResponse } from "@/lib/materials";
 import { ingestMaterial } from "@/lib/materialIngestion";
 import { detectImageMimeType, transcribeImage } from "@/lib/ocr";
+import { isLanguage } from "@/lib/languages";
 import {
   getOrCreateSession,
   getMaterial,
@@ -13,16 +14,11 @@ saveSession,
 } from "@/lib/sessionStore";
 import type {
   ApiError,
-  Language,
 MaterialLibraryResponse,
 } from "@/types";
 
 // Note: no `runtime` export here. `next.config.ts` enables Cache Components,
 // which requires the Node.js runtime and rejects a `runtime` route config.
-
-function isLanguage(value: unknown): value is Language {
-  return value === "en" || value === "id";
-}
 
 const MAX_IMAGE_COUNT = 10;
 
@@ -58,7 +54,7 @@ export async function GET(request: Request): Promise<Response> {
 
 /**
  * POST /api/material
- * multipart/form-data: { file?: File[], text?: string, language?: "en" | "id" }
+ * multipart/form-data: { file?: File[], text?: string, language?: Language }
  */
 export async function POST(request: Request): Promise<Response> {
   const sessionId = getSessionId(request);

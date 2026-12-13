@@ -14,6 +14,7 @@ import {
 interface UploadFormProps {
   language: Language;
   onUploaded: (result: MaterialResponse) => void;
+  onSubmittingChange: (submitting: boolean) => void;
   disabled?: boolean;
 }
 
@@ -38,6 +39,7 @@ function isImageFile(file: File): boolean {
 export default function UploadForm({
   language,
   onUploaded,
+  onSubmittingChange,
   disabled = false,
 }: UploadFormProps) {
   const copy = COPY[language];
@@ -100,7 +102,7 @@ export default function UploadForm({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || disabled) return;
 
     if (mode === "url") {
       let parsedUrl: URL;
@@ -129,6 +131,7 @@ export default function UploadForm({
     }
 
     setSubmitting(true);
+    onSubmittingChange(true);
     setError(null);
     try {
       let result: MaterialResponse;
@@ -167,6 +170,7 @@ export default function UploadForm({
     } finally {
       setPreparingPhotos(false);
       setSubmitting(false);
+      onSubmittingChange(false);
     }
   }
 
