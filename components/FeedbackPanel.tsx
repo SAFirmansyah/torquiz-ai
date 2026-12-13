@@ -71,7 +71,7 @@ export default function FeedbackPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
           id={`feedback-heading-${attempt.questionId}`}
-          className="text-sm font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400"
+          className="text-sm font-semibold text-zinc-600 dark:text-zinc-400"
         >
           {copy.feedbackTitle}
         </h2>
@@ -87,10 +87,10 @@ export default function FeedbackPanel({
       </div>
 
       <div className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+        <h3 className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
           {copy.answerLabel}
         </h3>
-        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-zinc-800 dark:text-zinc-200">
+        <p className="mt-2 max-w-prose whitespace-pre-wrap break-words text-sm leading-7 text-pretty text-zinc-800 dark:text-zinc-200">
           {answerParts.map((part, index) =>
             relevantWords.has(normalizeWord(part)) ? (
               <mark
@@ -109,20 +109,20 @@ export default function FeedbackPanel({
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {attempt.whatWasRight ? (
           <div className="rounded-2xl bg-emerald-50/70 p-4 ring-1 ring-inset ring-emerald-100 dark:bg-emerald-950/30 dark:ring-emerald-900">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+            <h3 className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
               {copy.whatWasRight}
             </h3>
-            <p className="mt-2 text-sm leading-6 text-zinc-800 dark:text-zinc-200">
+            <p className="mt-2 max-w-prose text-sm leading-7 text-pretty text-zinc-800 dark:text-zinc-200">
               {attempt.whatWasRight}
             </p>
           </div>
         ) : null}
         {attempt.whatWasMissing ? (
           <div className="rounded-2xl bg-amber-50/70 p-4 ring-1 ring-inset ring-amber-100 dark:bg-amber-950/30 dark:ring-amber-900">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+            <h3 className="text-xs font-semibold text-amber-700 dark:text-amber-300">
               {copy.whatWasMissing}
             </h3>
-            <p className="mt-2 text-sm leading-6 text-zinc-800 dark:text-zinc-200">
+            <p className="mt-2 max-w-prose text-sm leading-7 text-pretty text-zinc-800 dark:text-zinc-200">
               {attempt.whatWasMissing}
             </p>
           </div>
@@ -133,7 +133,7 @@ export default function FeedbackPanel({
           verify one. Never invent a source. */}
       {attempt.citation ? (
         <figure className="mt-5 rounded-2xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
-          <figcaption className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+          <figcaption className="flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
             <span>{copy.citation}</span>
             {citationLocation ? (
               <span
@@ -143,7 +143,7 @@ export default function FeedbackPanel({
               </span>
             ) : null}
           </figcaption>
-          <blockquote className="mt-2 border-l-2 border-zinc-300 pl-3 text-sm leading-6 text-zinc-700 italic dark:border-zinc-700 dark:text-zinc-300">
+          <blockquote className="mt-2 max-w-prose border-l-2 border-zinc-300 pl-3 text-sm leading-7 text-pretty text-zinc-700 italic dark:border-zinc-700 dark:text-zinc-300">
             “{attempt.citation.quote}”
           </blockquote>
         </figure>

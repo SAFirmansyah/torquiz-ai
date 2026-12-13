@@ -3,7 +3,7 @@
 
 export type Language = "en" | "id";
 
-export type SourceType = "pdf" | "text" | "url";
+export type SourceType = "pdf" | "text" | "url" | "image";
 
 export type AnswerSource = "typed" | "voice";
 
@@ -86,6 +86,7 @@ export interface MaterialResponse {
   topics: Topic[];
   chunkCount: number;
   pageCount?: number;
+  skippedImageIndexes?: number[];
   sourceType: SourceType;
 }
 
@@ -113,6 +114,9 @@ export interface TranscribeResponse {
 export interface ApiError {
   error:
     | "unreadable"
+    | "image_unreadable"
+    | "url_unreadable"
+    | "file_too_large"
     | "no_material"
     | "not_found"
     | "rate_limited"

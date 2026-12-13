@@ -53,7 +53,7 @@ export default function TopicList({
 
   return (
     <section aria-label={copy.topicsTitle}>
-      <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">
+      <h2 className="text-sm font-semibold text-zinc-600 dark:text-zinc-400">
         {copy.topicsTitle}
       </h2>
       {topics.length === 0 ? (

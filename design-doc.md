@@ -75,10 +75,16 @@ function withSessionCookie(response: Response, sessionId: string, request: Reque
 ## 3. Request flows
 
 ### 3.1 Upload material
-1. Learner uploads a document (PDF, DOCX, DOC, TXT, MD, …) or pastes text, selects language.
-2. `POST /api/material`: `await getOrCreateSession()` → extract text (+page/section metadata) → chunk (~300–500 tokens) → embed each chunk via Gemini embeddings (batched — NFR3) → run one topic-extraction LLM call over the chunk set → store `Chunk[]` and `Topic[]` on the session object → `await saveSession(session)`.
+1. Learner uploads a document (PDF, DOCX, DOC, TXT, MD, …), one or more photos/scans of notes, pastes text, or submits a web page URL — selects language either way.
+2. `POST /api/material` (or `POST /api/material/url` for the URL path): `await getOrCreateSession()` → dispatch extraction by source type —
+   - PDF → `lib/pdf.ts`
+   - DOCX/DOC/plain-text family → `lib/document.ts`
+   - Image(s) → `lib/ocr.ts`: each image sent to a vision-capable Gemini generation call with a transcription instruction ("transcribe exactly what is written, preserving structure; output only the transcribed text"); each image's result becomes one "page" of text in upload order (FR1.9)
+   - URL → `lib/webpage.ts`: fetch the page, strip to readable text (Readability-style extraction), discard navigation/boilerplate
+
+   Then, regardless of source: chunk (~300–500 tokens) → embed each chunk via Gemini embeddings (batched — NFR3) → run one topic-extraction LLM call over the chunk set → store `Chunk[]` and `Topic[]` on the session object → `await saveSession(session)`.
 3. Response: topic list rendered in the UI (learner sees this before any question starts).
-4. Failure path: extraction yields empty/garbage text → return a typed error (`{ error: "unreadable" }`) → UI shows FR-Fallback1 message, no topics rendered, no save needed since nothing changed.
+4. Failure paths: extraction yields empty/garbage text → return a typed error (`{ error: "unreadable" }`) → UI shows FR-Fallback1 message, no topics rendered, no save needed since nothing changed. Image-specific: an empty/mostly-garbled transcription is treated the same way per-image (FR-Fallback7) — in a multi-image upload, successfully-transcribed images still proceed to chunking. URL-specific: an unreachable URL, timeout, or non-article response fails the same way (FR-Fallback8).
 
 ### 3.2 Ask for a question (now batched — FR2.1)
 1. Learner picks a topic (or "practise weak topics" mode, which internally restricts to topics with `status === "weak"`).
@@ -110,10 +116,11 @@ All prompts are parameterized by `{language}` ("English" or "Indonesian") and ne
 - **Marking**: input = question + chunk text + learner's answer; instruction = "score the answer from 0–100 using ONLY the provided text as ground truth, even if you know more about this topic elsewhere; state what was right, what was missing, and quote the exact sentence(s) from the text that support your marking; respond in {language}; output as structured JSON: `{score, right, missing, citation}`." Keep this at the default (lower) temperature — marking should be consistent and strict, not creative.
 - **Free-form answer (ask)**: input = question + top-k retrieved chunks; instruction = "answer only using the provided text; if the provided text doesn't address the question, say so explicitly rather than answering from general knowledge; respond in {language}."
 - **Out-of-material fixed message**: not an LLM call — a static string per language ("This isn't covered in your uploaded material." / Indonesian equivalent), returned directly by the retrieval gate (section 3.4).
+- **OCR transcription (FR1.9)**: input = one image; instruction = "transcribe exactly what is written in this image, preserving line breaks and structure where meaningful; output only the transcribed text, nothing else — no commentary, no description of the image." Not language-parameterized the way the other prompts are — transcribe in whatever language the handwriting/print actually is, since that's the source material's own language, independent of the learner's selected UI/question language. Lower temperature (default/low) — this is a faithful-reproduction task, not a generative one.
 
 ## 5. UI screens / component breakdown
 
-1. **Upload screen** — file picker + paste-text textarea + language selector + (stretch) URL input. Submits to `/api/material`.
+1. **Upload screen** — file picker for one document or up to 10 JPEG/PNG photos (4 MB total), paste-text textarea, URL tab, and language selector. Documents, photos, and pasted text submit to `/api/material`; URLs submit to `/api/material/url`.
 2. **Topic overview** — list of topics from the response, each showing `status` (unseen/ok/weak) as a badge. Entry point to "start a topic" or "practise weak topics".
 3. **Question/Answer screen** — question text, a progress indicator (e.g. "Question 2 of 5" — reflects the client-side prefetched batch, section 3.2), answer text box (typed or voice-populated, per 3.3), submit button, mic button (toggles recording, streams to `/api/transcribe`). When the batch is exhausted, the "next question" action transparently fetches a new batch rather than the learner noticing a mode change.
 4. **Feedback panel** — appears after submission: score, right/missing text, citation block (quoted text + page/section reference) — shown inline, not a separate navigation.
@@ -152,6 +159,8 @@ State management: React state/context at the page level is sufficient (no need f
   sessionStore.ts         (Upstash Redis-backed session store; async get/save, TTL — was an in-memory Map)
   pdf.ts                  (PDF text + page extraction)
   document.ts             (DOCX/DOC/plain-text extraction dispatch)
+  ocr.ts                  (image transcription via Gemini vision — new)
+  webpage.ts              (URL fetch + readable-text extraction — new)
 /types
   index.ts                (Session, Chunk, Topic, Question, Attempt — from requirements.md section 3)
 README.md
@@ -177,3 +186,6 @@ README.md
   - Keep the model name behind one exported constant (e.g. `GENERATION_MODEL` in `lib/gemini.ts`) rather than inlined per call site, so swapping between `gemini-3.1-flash-lite` and `gemini-3.5-flash-lite` (or up to `gemini-3.8-flash` if output quality demands it) during testing stays a one-line change.
 - **Session save-back is now a required pattern, not automatic.** The single most likely new bug class after this architecture change: a route mutates `session.*` and returns a response without `await saveSession(session)` first, so the change silently doesn't persist. Code review every route touching session state against this specifically.
 - **Upstash free-tier quota (500K commands/month) is not expected to be a real constraint** at this app's scale (a handful of sessions, a few reads/writes per request) — Gemini's 15 RPM remains the binding constraint in the system, not Redis.
+- **OCR adds generation calls that compete with the same 15 RPM budget.** A multi-image upload (e.g. 5 photographed pages) costs 5 generation calls just for transcription, before topic extraction even runs — issue these serially like everything else, and be aware a large multi-image upload could meaningfully eat into the RPD budget faster than a single PDF upload would.
+- **OCR model preflight passed.** One genuine handwritten-note photo was accepted by `gemini-3.5-flash-lite` and returned a substantial transcription. Multi-image quality and unreadable-image fallback still need the Track A self-test.
+- **OCR quality is the one genuinely unpredictable part of this build.** Unlike every other input path (PDF, DOCX, plain text, web pages), handwriting legibility varies widely; see tasks.md's self-test step and omit the feature from a demo if real-image results are unreliable.

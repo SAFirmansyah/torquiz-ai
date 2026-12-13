@@ -3,20 +3,37 @@ import { ApiRequestError } from "./api";
 
 const en = {
   tagline: "Turn any document into a tutor that quizzes you.",
+  themeLabel: "Theme",
+  toggleTheme: "Toggle light/dark mode",
   uploadTitle: "Add your material",
   uploadHint:
-    "Upload a document or paste your notes. We split it into topics you can practise.",
+    "Upload a document, paste your notes, or add a web page. We split it into topics you can practise.",
   tabFile: "Upload document",
   tabText: "Paste text",
-  dropTitle: "Drag & drop a document here",
-  dropHint: "PDF, DOCX, DOC, TXT, MD, CSV, JSON and other text files",
+  tabUrl: "Web page",
+  dropTitle: "Drag & drop a document or photos here",
+  dropHint:
+    "PDF, DOCX, DOC, text files, or up to 10 JPEG/PNG photos (4 MB total)",
   chooseFile: "Choose file",
   removeFile: "Remove",
+  multipleImagesOnly: "Choose one document or multiple JPEG/PNG images.",
+  tooManyFiles: "Upload no more than 10 files at a time.",
   pasteLabel: "Paste your notes or an article",
   pastePlaceholder: "Paste text here…",
+  urlLabel: "Web page URL",
+  urlPlaceholder: "https://example.com/article",
+  invalidUrl: "Enter a valid HTTP or HTTPS web page URL.",
+  urlUnreadable:
+    "Couldn't read that page. Try pasting the text directly.",
+  sourceUrl: "Web page",
+  sourceImage: "Photo notes",
   languageLabel: "Language",
-  materialRequired: "Add a document or paste some text first.",
-  fileTooLarge: "That file is too large. Please upload a document under 4 MB.",
+  materialRequired: "Add a document, paste text, or enter a web page URL first.",
+  fileTooLarge: "Keep the total upload under 4 MB.",
+  imageUnreadable:
+    "Couldn't read these images clearly. Try clearer photos or paste your notes.",
+  skippedImages:
+    "Couldn't read photo(s) {indexes} clearly; continuing with the readable photos.",
   trySample: "Try the sample PDF",
   submitMaterial: "Build my topics",
   uploading: "Reading and organising your material…",
@@ -80,20 +97,37 @@ export type Copy = { [K in keyof typeof en]: string };
 
 const id: Copy = {
   tagline: "Ubah dokumen apa pun menjadi tutor yang mengujimu.",
+  themeLabel: "Tema",
+  toggleTheme: "Ganti mode terang/gelap",
   uploadTitle: "Tambahkan materimu",
   uploadHint:
-    "Unggah dokumen atau tempel catatanmu. Kami membaginya menjadi topik yang bisa kamu latih.",
+    "Unggah dokumen, tempel catatan, atau tambahkan halaman web. Kami membaginya menjadi topik yang bisa kamu latih.",
   tabFile: "Unggah dokumen",
   tabText: "Tempel teks",
-  dropTitle: "Tarik & lepas dokumen di sini",
-  dropHint: "PDF, DOCX, DOC, TXT, MD, CSV, JSON dan file teks lainnya",
+  tabUrl: "Halaman web",
+  dropTitle: "Tarik & lepas dokumen atau foto di sini",
+  dropHint:
+    "PDF, DOCX, DOC, file teks, atau maksimal 10 foto JPEG/PNG (total 4 MB)",
   chooseFile: "Pilih file",
   removeFile: "Hapus",
+  multipleImagesOnly: "Pilih satu dokumen atau beberapa gambar JPEG/PNG.",
+  tooManyFiles: "Unggah maksimal 10 file sekaligus.",
   pasteLabel: "Tempel catatan atau artikel",
   pastePlaceholder: "Tempel teks di sini…",
+  urlLabel: "URL halaman web",
+  urlPlaceholder: "https://contoh.com/artikel",
+  invalidUrl: "Masukkan URL halaman web HTTP atau HTTPS yang valid.",
+  urlUnreadable:
+    "Halaman itu tidak dapat dibaca. Coba tempel teksnya secara langsung.",
+  sourceUrl: "Halaman web",
+  sourceImage: "Catatan foto",
   languageLabel: "Bahasa",
-  materialRequired: "Tambahkan dokumen atau tempel teks dulu.",
-  fileTooLarge: "File itu terlalu besar. Unggah dokumen di bawah 4 MB.",
+  materialRequired: "Tambahkan dokumen, tempel teks, atau masukkan URL halaman web dulu.",
+  fileTooLarge: "Ukuran total unggahan harus di bawah 4 MB.",
+  imageUnreadable:
+    "Gambar tidak dapat dibaca dengan jelas. Coba foto yang lebih jelas atau tempel catatanmu.",
+  skippedImages:
+    "Foto {indexes} tidak dapat dibaca dengan jelas; melanjutkan dengan foto yang terbaca.",
   trySample: "Coba PDF contoh",
   submitMaterial: "Buat topik saya",
   uploading: "Membaca dan mengorganisasi materimu…",
@@ -163,6 +197,12 @@ export function errorMessage(error: unknown, copy: Copy): string {
         return copy.rateLimited;
       case "unreadable":
         return copy.unreadable;
+      case "url_unreadable":
+        return copy.urlUnreadable;
+      case "image_unreadable":
+        return copy.imageUnreadable;
+      case "file_too_large":
+        return copy.fileTooLarge;
       case "no_material":
         return copy.noMaterial;
       case "no_weak_topics":

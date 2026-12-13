@@ -9,12 +9,14 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 ### FR1 — Material ingestion
 - FR1.1: Learner can upload a document file (drag-drop or file picker): PDF, DOCX, legacy DOC, and plain-text formats such as TXT, MD, CSV, TSV, JSON, XML, HTML, RTF, YAML, TEX, SRT or VTT.
 - FR1.2: Learner can paste plain text into a textarea instead of uploading.
-- FR1.3 (stretch): Learner can submit a web page URL; server fetches and extracts readable text.
-- FR1.4: On ingestion, server extracts text with location metadata — page number for PDF, paragraph/section index for DOCX/DOC/plain-text files, pasted text and web pages.
+- FR1.3: Learner can submit a web page URL; server fetches the page and extracts readable text (promoted from stretch to committed — now actively being built).
+- FR1.4: On ingestion, server extracts text with location metadata — page number for PDF, paragraph/section index for DOCX/DOC/plain-text files, pasted text and web pages; image index for photographed/scanned notes (FR1.9).
 - FR1.5: Server chunks extracted text (~300–500 tokens/chunk) and embeds each chunk, storing vectors + location metadata in the session store (Redis-backed via Upstash — see design-doc.md section 2).
 - FR1.6: Server runs one topic-extraction LLM call over the chunked material and returns a topic list, each topic linked to its supporting chunk ID(s).
 - FR1.7: Topic list is displayed to the learner before any questions start (satisfies "processed into topics the learner can see").
 - FR1.8: If extraction yields no usable text (e.g. scanned/image-only PDF, unsupported binary file), show an explicit error and do not proceed to topic extraction (see FR-Fallback1).
+- FR1.9 (bonus, from the brief's official "stand out" list): Learner can upload one or more photos/scans of handwritten or printed notes (JPEG/PNG). Server sends each image to Gemini's multimodal vision capability with a transcription instruction, then feeds the resulting text through the same chunking/embedding/topic-extraction pipeline as any other text source (FR1.5–FR1.7) — OCR is purely a front-end-of-pipeline concern, not a parallel system. Each image is treated as one "page" for citation purposes (location.page = image index in upload order), consistent with how PDF pages are cited.
+- FR1.10: If a photo's transcription comes back empty, clearly garbled (e.g. mostly non-linguistic noise), or fails outright, treat it the same as FR1.8 — show an explicit "couldn't read this clearly, try a clearer photo or paste your notes" error and do not proceed to topic extraction for that image (see FR-Fallback7). A partially-readable multi-image upload should still proceed using whatever images transcribed successfully, rather than failing the whole upload over one bad photo.
 
 ### FR2 — Question generation
 - FR2.1: For a given topic, server retrieves that topic's associated chunks and generates a **batch of up to 5 questions in a single call**, all grounded only in those chunks. The client serves them to the learner one at a time from this prefetched batch (instant "next question," no per-question round-trip) and requests a new batch only once the current one is exhausted or the learner switches topic/mode.
@@ -78,7 +80,7 @@ Session {
   id: string                  // client-held token, no login
   language: "en" | "id"
   material: {
-    sourceType: "pdf" | "text" | "url"  // non-PDF documents are ingested as "text"
+    sourceType: "pdf" | "text" | "url" | "image"  // non-PDF documents are ingested as "text"; photos/scans as "image" (FR1.9)
     rawText: string
     chunks: Chunk[]
   }
@@ -127,8 +129,8 @@ Attempt {
 
 ## 4. API surface (indicative — adjust to actual framework conventions during build)
 
-- `POST /api/material` — upload a document (PDF/DOCX/DOC/TXT/MD/…) or plain text → returns `{ topics: Topic[] }`, stores chunks/embeddings in session.
-- `POST /api/material/url` (stretch) — submit a web page URL → same response shape as above.
+- `POST /api/material` — upload a document (PDF/DOCX/DOC/TXT/MD/…), one or more images (JPEG/PNG, routed through OCR — FR1.9), or plain text → returns `{ topics: Topic[] }`, stores chunks/embeddings in session.
+- `POST /api/material/url` — submit a web page URL → same response shape as above (FR1.3, now committed, not stretch).
 - `DELETE /api/material` — clears all session material/topics/history (FR8).
 - `POST /api/question` — body `{ topicId, mode: "normal" | "weak-practice" }` → returns `{ questions: Question[] }`, a batch of up to 5 free-text questions (FR2.1), styles assigned round-robin, excluding any questions already asked for this topic (FR2.6).
 - `POST /api/answer` — body `{ questionId, answerText }` → runs marking → returns `Attempt` (score/right/missing/citation) and updated `Topic.status`.
@@ -143,6 +145,8 @@ Attempt {
 - FR-Fallback4: Marking call's structured output fails twice → system shows the score without a citation rather than inventing one.
 - FR-Fallback5: Voice transcription fails/returns empty → text box shows a clear inline message, learner can still type.
 - FR-Fallback6: A batch generation call returns fewer than 5 valid questions (e.g. short material, partial parse failure) → serve whatever was returned rather than blocking or retrying indefinitely; only treat it as a hard failure if the batch comes back completely empty.
+- FR-Fallback7: An uploaded photo's OCR transcription is empty, mostly garbled, or fails → show "couldn't read this clearly, try a clearer photo or paste your notes" for that image and do not proceed to topic extraction on it; if other images in the same multi-image upload transcribed successfully, proceed using those rather than failing the whole upload (FR1.10).
+- FR-Fallback8: A submitted URL is unreachable, times out, or returns non-article content (e.g. a login wall, a non-HTML file) → show "couldn't read that page, try pasting the text directly" and do not proceed to topic extraction.
 
 ## 6. Acceptance criteria (tie back to the 5 official judge tests)
 
@@ -153,3 +157,5 @@ Attempt {
 5. Deliberately answer two questions on the same topic incorrectly → that topic's status visibly flips to "weak" without a page reload.
 
 All six must pass as a manual pre-submission checklist, not just be "implemented in code." Run this checklist against the **deployed Vercel link**, not just localhost — see design-doc.md section 7.
+
+**Bonus-path checks (not part of the official 5, but worth a manual pass before submitting)**: upload a real photo of handwritten notes and confirm it produces sensible topics/questions (FR1.9/FR1.10); submit a real web page URL and confirm the same (FR1.3/FR-Fallback8). If either behaves unreliably under real testing, it's better to quietly leave that input option out of the demo video than to show a bonus feature failing on camera.

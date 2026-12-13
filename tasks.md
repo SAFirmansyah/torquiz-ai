@@ -31,19 +31,23 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - [ ] `/lib/sessionStore.ts` — **rewrite to the async Redis-backed interface** (design-doc.md section 2): `getSessionId(request)`, `async getOrCreateSession(sessionId)`, `async saveSession(session)` with a TTL (e.g. 24h, refreshed on save), `withSessionCookie(...)` unchanged. If an in-memory-Map version already exists in the repo from earlier work, this replaces it — not an additive change. Treat as frozen after Stage 0, same as types.
 - [ ] `/lib/gemini.ts` — Gemini client wrapper: exported `GENERATION_MODEL` constant (`gemini-3.1-flash-lite`), a `generate()` helper accepting an options object (including `temperature`), and a batching `embedBatch()` helper (NFR3 — never one embedding call per chunk). *(Already exists from earlier work — verify it matches this spec rather than rebuilding.)*
 - [ ] `/lib/groq.ts` — Groq Whisper client wrapper (just the client setup + a `transcribe()` function signature; the actual recording UI comes later in Track C).
-- [ ] Install all known dependencies up front: `@google/genai`, `groq-sdk`, `@upstash/redis`, PDF parsing lib (e.g. `pdf-parse`/`unpdf`), a DOCX/DOC parsing lib (for the expanded document-type support in FR1.1), and anything Track C knows it'll need for audio recording in the browser — commit the resulting `package-lock.json` once, cleanly, before tracks fork.
+- [ ] Install all known dependencies up front: `@google/genai`, `groq-sdk`, `@upstash/redis`, PDF parsing lib (e.g. `pdf-parse`/`unpdf`), a DOCX/DOC parsing lib (for the expanded document-type support in FR1.1), a readable-text extraction lib for URLs (e.g. `@mozilla/readability` + `jsdom`, or similar), and anything Track C knows it'll need for audio recording in the browser — commit the resulting `package-lock.json` once, cleanly, before tracks fork.
 - [ ] Write a one-page **API contract** (can live at the top of this file or as its own `api-contract.md`) listing each endpoint's exact request/response JSON shape, copied from design-doc.md section 4 — this is what lets Track C build UI against routes that don't exist yet.
 - [ ] Commit and merge to `main` before starting the tracks below.
 
 ## Track A — Ingestion & Retrieval
-**Owns**: `/lib/pdf.ts`, `/lib/document.ts`, `/lib/chunking.ts`, `/lib/retrieval.ts`, `/lib/prompts/ingestion.ts`, `/lib/prompts/ask.ts`, `/app/api/material/route.ts`, `/app/api/ask/route.ts`.
+**Owns**: `/lib/pdf.ts`, `/lib/document.ts`, `/lib/ocr.ts` (new), `/lib/webpage.ts` (new), `/lib/chunking.ts`, `/lib/retrieval.ts`, `/lib/prompts/ingestion.ts`, `/lib/prompts/ask.ts`, `/app/api/material/route.ts`, `/app/api/material/url/route.ts` (new), `/app/api/ask/route.ts`.
 **Reads but never edits**: `/types`, `/lib/sessionStore.ts`, `/lib/redis.ts`, `/lib/gemini.ts` from Stage 0.
 
+- [x] **Before building OCR**: sent a real handwritten-note photo to `gemini-3.5-flash-lite` with a plain transcription prompt and no app code; it returned substantial text.
 - [ ] `/lib/pdf.ts` — extract text + page numbers from an uploaded PDF
 - [ ] `/lib/document.ts` — dispatch extraction for DOCX/DOC/plain-text-family formats (TXT, MD, CSV, TSV, JSON, XML, HTML, RTF, YAML, TEX, SRT, VTT per FR1.1), producing paragraph/section location metadata (FR1.4)
+- [x] `/lib/ocr.ts` (bonus, FR1.9) — send each uploaded image to the generation model with the OCR transcription prompt (design-doc.md section 4); treat each image as one "page" in upload order; a partially-failed multi-image upload still proceeds with whatever transcribed successfully (FR-Fallback7)
+- [x] `/lib/webpage.ts` (FR1.3, now committed) — fetch a submitted URL, extract readable text, discard boilerplate/navigation; fail cleanly on unreachable/non-article responses (FR-Fallback8)
+- [x] `/app/api/material/url/route.ts` POST — same shape as `/api/material` but takes `{ url }` instead of a file
 - [ ] `/lib/chunking.ts` — split text into ~300–500 token chunks with page/section metadata
 - [ ] `/lib/prompts/ingestion.ts` — topic-extraction prompt template (language-parameterized)
-- [ ] `/app/api/material/route.ts` POST — `await getOrCreateSession()` → extract (dispatch by file type) → chunk → `embedBatch()` → topic extraction → store on session → **`await saveSession(session)`** → return `{ topics }` (FR1)
+- [x] `/app/api/material/route.ts` POST — `await getOrCreateSession()` → extract (dispatch by file type) → chunk → `embedBatch()` → topic extraction → store on session → **`await saveSession(session)`** → return `{ topics }` (FR1)
 - [ ] `/app/api/material/route.ts` DELETE — `await getOrCreateSession()` → clear session material/chunks/topics/history → **`await saveSession(session)`** (or delete the Redis key outright) (FR8)
 - [ ] Fallback: unreadable/scanned PDF or unsupported binary → typed error, no topic extraction attempted, no save needed (FR1.8, FR-Fallback1)
 - [ ] `/lib/retrieval.ts` — cosine similarity top-k over a session's chunk embeddings
@@ -51,6 +55,8 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - [ ] `/app/api/ask/route.ts` POST — `await getOrCreateSession()` (read-only, no save needed) → embed question → retrieve → below-threshold returns fixed message with **no generation call**; above-threshold calls generation scoped to retrieved chunks only (FR5)
 - [ ] Pick an initial similarity threshold; flag it clearly as "needs tuning against real material" for the integration phase
 - [ ] **Self-test** (no UI needed yet — call routes directly via curl/Postman/a script): upload the README sample PDF, confirm topics come back sensible; upload a second unrelated PDF, confirm topics differ; ask an out-of-scope question, confirm the "not covered" message fires without a generation call in the logs; confirm a second request against the same session cookie still sees the uploaded material (proves the Redis save/read round-trip actually works, not just that the first request succeeded)
+- [ ] **Self-test (OCR)**: upload 2-3 real photos of handwritten/printed notes (including at least one imperfect one — angled, slightly blurry) and confirm sensible topics come out; confirm a fully-unreadable image triggers FR-Fallback7 rather than silently producing garbage topics
+- [ ] **Self-test (URL)**: submit a real article URL and confirm sensible topics come out; submit an unreachable/invalid URL and confirm FR-Fallback8 fires cleanly
 
 ## Track B — Tutoring Loop
 **Owns**: `/lib/prompts/tutor.ts`, `/app/api/question/route.ts`, `/app/api/answer/route.ts`.
@@ -74,7 +80,7 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 **Reads but never edits**: `/types`, the Stage 0 API contract doc, `/lib/groq.ts`.
 
 - [ ] Build all UI components against the **Stage 0 API contract**, using hardcoded fixture JSON matching the agreed response shapes — don't wait for Track A/B's real endpoints to exist:
-  - [ ] `UploadForm` (document upload across the supported formats in FR1.1 + paste text + language selector)
+  - [x] `UploadForm` (document upload across the supported formats in FR1.1, image upload for OCR per FR1.9, a URL input per FR1.3, paste text, + language selector)
   - [ ] `TopicList` (topic badges with status)
   - [ ] `QuestionCard` + `AnswerBox` — serves one question at a time from the client-cached batch of up to 5 returned by `/api/question` (show a "Question N of 5" progress indicator), transparently fetching a new batch on exhaustion; typed input first, voice input added once this component exists
   - [ ] `FeedbackPanel` (score/right/missing/citation)
@@ -96,7 +102,8 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - [ ] Re-check NFR3 across the merged code: confirm no path fires parallel generation calls; confirm embedding calls are batched
 - [ ] **Audit every route for the session save-back pattern** — grep for every place `session.` is mutated and confirm each one is followed by `await saveSession(session)` before the response returns. This is the single highest-risk regression from the Redis migration.
 - [ ] Tune the Track A similarity threshold against real test material now that the full pipeline is wired
-- [ ] Walk through all 5 fallback conditions (requirements.md section 5) manually
+- [ ] Walk through all fallback conditions (requirements.md section 5, now 8 total including the new OCR/URL ones) manually
+- [ ] Run the bonus-path checks from requirements.md section 6 (real handwritten photo, real URL) — if either is unreliable under real testing, quietly leave it out of the demo video rather than showing it fail on camera
 - [ ] Run all 5 official judge tests end-to-end on the merged app, locally first:
   1. Upload README sample PDF, answer 5 questions (judge test #1)
   2. Upload a second unseen PDF, confirm grounded questions (judge test #2)

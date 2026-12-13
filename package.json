@@ -10,8 +10,10 @@
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
+    "@mozilla/readability": "^0.6.0",
     "@upstash/redis": "^1.41.1",
     "groq-sdk": "^1.6.0",
+    "jsdom": "^31.3.0",
     "mammoth": "^1.13.1",
     "next": "16.5.1",
     "react": "19.3.1",
@@ -21,6 +23,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

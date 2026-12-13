@@ -26,7 +26,7 @@ export default function WeakTopicsPanel({
   return (
     <section className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+        <h2 className="text-sm font-semibold text-zinc-600 dark:text-zinc-400">
           {copy.weakTitle}
         </h2>
         <span

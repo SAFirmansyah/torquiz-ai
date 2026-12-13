@@ -267,7 +267,7 @@ export default function AnswerBox({
           rows={4}
           disabled={submitting}
           aria-describedby={`answer-hints-${question.id}`}
-          className="w-full resize-y rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm leading-6 text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+          className="w-full resize-y rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm leading-7 text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
         />
 
         <div id={`answer-hints-${question.id}`} className="flex flex-col gap-1.5">
@@ -294,7 +294,7 @@ export default function AnswerBox({
               {transcriptionError}
             </p>
           ) : null}
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="max-w-prose text-xs leading-5 text-zinc-500 dark:text-zinc-400">
             {copy.voiceHint}
           </p>
         </div>

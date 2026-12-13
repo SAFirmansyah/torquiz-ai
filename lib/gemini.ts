@@ -52,6 +52,35 @@ export async function generate(
   });
 }
 
+/** Serialized Gemini generation with one inline image input. */
+export async function generateWithImage(
+  prompt: string,
+  image: Uint8Array,
+  mimeType: string,
+): Promise<string> {
+  return serialize(async () => {
+    const response = await getClient().models.generateContent({
+      model: GENERATION_MODEL,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: prompt },
+            {
+              inlineData: {
+                mimeType,
+                data: Buffer.from(image).toString("base64"),
+              },
+            },
+          ],
+        },
+      ],
+      config: { temperature: 0.1 },
+    });
+    return response.text ?? "";
+  });
+}
+
 /**
  * Embed many texts in one API call (NFR3: never one call per chunk).
  * Returns vectors in the same order as the input.

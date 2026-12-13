@@ -24,7 +24,7 @@ export default function QuestionCard({
       <div className="flex flex-wrap items-center gap-2">
         <h2
           id={`question-heading-${question.id}`}
-          className="text-sm font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400"
+          className="text-sm font-semibold text-zinc-600 dark:text-zinc-400"
         >
           {copy.questionTitle}
         </h2>
@@ -32,7 +32,7 @@ export default function QuestionCard({
           {questionNumber}
         </span>
       </div>
-      <p className="mt-4 text-lg leading-8 font-medium text-zinc-900 dark:text-zinc-50">
+      <p className="mt-3 max-w-prose text-lg leading-8 font-medium text-pretty text-zinc-900 dark:text-zinc-50">
         {question.text}
       </p>
     </section>

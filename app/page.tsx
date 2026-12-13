@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type {
   AnswerResponse,
   Attempt,
@@ -22,6 +22,8 @@ import FeedbackPanel from "@/components/FeedbackPanel";
 import AskBox from "@/components/AskBox";
 
 type QuestionMode = "normal" | "weak-practice";
+
+const THEME_STORAGE_KEY = "torquiz-theme";
 
 function upsertTopic(list: Topic[], topic: Topic): Topic[] {
   const index = list.findIndex((item) => item.id === topic.id);
@@ -54,6 +56,23 @@ export default function Home() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const copy = COPY[language];
+
+  useEffect(() => {
+    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const shouldUseDark =
+      savedTheme === "dark" ||
+      (savedTheme !== "light" &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", shouldUseDark);
+  }, []);
+
+  function toggleTheme(): void {
+    const isDark = document.documentElement.classList.toggle("dark");
+    window.localStorage.setItem(
+      THEME_STORAGE_KEY,
+      isDark ? "dark" : "light",
+    );
+  }
 
   function resetToUpload(): void {
     setMaterial(null);
@@ -192,6 +211,28 @@ export default function Home() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={copy.toggleTheme}
+              className="inline-flex items-center gap-2 rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:border-indigo-300 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-indigo-800 dark:hover:text-zinc-100"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                className="size-4"
+              >
+                <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.7" />
+                <path
+                  d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <span className="hidden sm:inline">{copy.themeLabel}</span>
+            </button>
             {material ? (
               <LanguageSelector
                 language={language}
@@ -261,7 +302,13 @@ export default function Home() {
               <div>
                 <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
                   <span className="rounded-full bg-zinc-200 px-2 py-0.5 font-semibold tracking-wide uppercase dark:bg-zinc-800">
-                    {material.sourceType === "pdf" ? "PDF" : "Text"}
+                    {material.sourceType === "pdf"
+                      ? "PDF"
+                      : material.sourceType === "url"
+                        ? copy.sourceUrl
+                        : material.sourceType === "image"
+                          ? copy.sourceImage
+                          : "Text"}
                   </span>
                   <span>
                     {material.chunkCount} {copy.chunks}
@@ -272,6 +319,17 @@ export default function Home() {
                     </span>
                   ) : null}
                 </div>
+                {material.skippedImageIndexes?.length ? (
+                  <p
+                    role="status"
+                    className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                  >
+                    {copy.skippedImages.replace(
+                      "{indexes}",
+                      material.skippedImageIndexes.join(", "),
+                    )}
+                  </p>
+                ) : null}
                 <TopicList
                   topics={topics}
                   activeTopicId={activeTopicId}
@@ -393,10 +451,9 @@ export default function Home() {
                 </div>
               ) : null}
 
-              <AskBox language={language} />
             </div>
 
-            <aside className="lg:sticky lg:top-6 lg:self-start">
+            <aside className="flex flex-col gap-6 lg:sticky lg:top-6 lg:self-start">
               <WeakTopicsPanel
                 topics={topics}
                 language={language}
@@ -404,6 +461,7 @@ export default function Home() {
                 disabled={questionLoading}
                 practising={questionLoading && mode === "weak-practice"}
               />
+              <AskBox language={language} />
             </aside>
           </div>
         )}

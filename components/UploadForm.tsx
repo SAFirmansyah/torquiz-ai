@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import type { Language, MaterialResponse } from "@/types";
-import { postForm } from "./api";
+import { postForm, postJson } from "./api";
 import { COPY, errorMessage } from "./copy";
 import LanguageSelector from "./LanguageSelector";
 
@@ -13,14 +13,23 @@ interface UploadFormProps {
   disabled?: boolean;
 }
 
-type UploadMode = "file" | "text";
+type UploadMode = "file" | "text" | "url";
 
 // TODO(user): keep in sync with Vercel's serverless request-body limit.
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const MAX_FILE_COUNT = 10;
 
 // Hint list only; the server decides what it can actually read.
 const ACCEPTED_FILE_TYPES =
-  ".pdf,.doc,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.rtf,.log,.yaml,.yml,.tex,.srt,.vtt,application/pdf,text/*,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  ".pdf,.doc,.docx,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.rtf,.log,.yaml,.yml,.tex,.srt,.vtt,.jpg,.jpeg,.png,application/pdf,text/*,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png";
+
+function isImageFile(file: File): boolean {
+  return (
+    file.type === "image/jpeg" ||
+    file.type === "image/png" ||
+    /\.(?:jpe?g|png)$/i.test(file.name)
+  );
+}
 
 export default function UploadForm({
   language,
@@ -32,52 +41,81 @@ export default function UploadForm({
   const fileInputId = useId();
 
   const [mode, setMode] = useState<UploadMode>("file");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [text, setText] = useState("");
+  const [url, setUrl] = useState("");
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function acceptFile(candidate: File | undefined): void {
-    if (!candidate) return;
-    if (candidate.size > MAX_UPLOAD_BYTES) {
+  function acceptFiles(candidates: File[]): void {
+    if (candidates.length === 0) return;
+    if (candidates.length > MAX_FILE_COUNT) {
+      setError(copy.tooManyFiles);
+      return;
+    }
+    if (candidates.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_BYTES) {
       setError(copy.fileTooLarge);
       return;
     }
+    if (candidates.length > 1 && candidates.some((file) => !isImageFile(file))) {
+      setError(copy.multipleImagesOnly);
+      return;
+    }
     setError(null);
-    setFile(candidate);
+    setFiles(candidates);
   }
 
   function handleDrop(event: React.DragEvent<HTMLDivElement>): void {
     event.preventDefault();
     setDragging(false);
-    acceptFile(event.dataTransfer.files[0]);
+    acceptFiles(Array.from(event.dataTransfer.files));
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (submitting) return;
 
+    if (mode === "url") {
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(url.trim());
+      } catch {
+        setError(copy.invalidUrl);
+        return;
+      }
+      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+        setError(copy.invalidUrl);
+        return;
+      }
+    }
+
     const form = new FormData();
     if (mode === "file") {
-      if (!file) {
+      if (files.length === 0) {
         setError(copy.materialRequired);
         return;
       }
-      form.append("file", file);
-    } else {
+      for (const file of files) form.append("file", file);
+    } else if (mode === "text") {
       if (text.trim().length === 0) {
         setError(copy.materialRequired);
         return;
       }
       form.append("text", text.trim());
     }
-    form.append("language", language);
+    if (mode !== "url") form.append("language", language);
 
     setSubmitting(true);
     setError(null);
     try {
-      const result = await postForm<MaterialResponse>("/api/material", form);
+      const result =
+        mode === "url"
+          ? await postJson<MaterialResponse>("/api/material/url", {
+              url: url.trim(),
+              language,
+            })
+          : await postForm<MaterialResponse>("/api/material", form);
       onUploaded(result);
     } catch (submitError) {
       setError(errorMessage(submitError, copy));
@@ -121,6 +159,7 @@ export default function UploadForm({
           [
             { value: "file", label: copy.tabFile },
             { value: "text", label: copy.tabText },
+            { value: "url", label: copy.tabUrl },
           ] as const
         ).map((tab) => (
           <button
@@ -163,10 +202,11 @@ export default function UploadForm({
               id={fileInputId}
               type="file"
               accept={ACCEPTED_FILE_TYPES}
+              multiple
               className="sr-only"
               disabled={busy}
               onChange={(event) => {
-                acceptFile(event.target.files?.[0]);
+                acceptFiles(Array.from(event.target.files ?? []));
                 event.target.value = "";
               }}
             />
@@ -194,21 +234,32 @@ export default function UploadForm({
                 {copy.trySample}
               </a>
             </div>
-            {file ? (
-              <div className="mt-5 inline-flex max-w-full items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
-                <span className="truncate">{file.name}</span>
-                <button
-                  type="button"
-                  onClick={() => setFile(null)}
-                  disabled={busy}
-                  className="font-medium text-zinc-500 hover:text-zinc-900 disabled:opacity-60 dark:hover:text-zinc-100"
-                >
-                  {copy.removeFile}
-                </button>
-              </div>
+            {files.length > 0 ? (
+              <ul className="mt-5 flex flex-wrap justify-center gap-2">
+                {files.map((file, index) => (
+                  <li
+                    key={`${file.name}-${file.lastModified}-${index}`}
+                    className="inline-flex max-w-full items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                  >
+                    <span className="max-w-56 truncate">{file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFiles((previous) =>
+                          previous.filter((_, fileIndex) => fileIndex !== index),
+                        )
+                      }
+                      disabled={busy}
+                      className="font-medium text-zinc-500 hover:text-zinc-900 disabled:opacity-60 dark:hover:text-zinc-100"
+                    >
+                      {copy.removeFile}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             ) : null}
           </div>
-        ) : (
+        ) : mode === "text" ? (
           <div>
             <label
               htmlFor="material-text"
@@ -224,6 +275,24 @@ export default function UploadForm({
               disabled={busy}
               rows={9}
               className="mt-2 w-full resize-y rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm leading-6 text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            />
+          </div>
+        ) : (
+          <div>
+            <label
+              htmlFor="material-url"
+              className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
+            >
+              {copy.urlLabel}
+            </label>
+            <input
+              id="material-url"
+              type="url"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder={copy.urlPlaceholder}
+              disabled={busy}
+              className="mt-2 w-full rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
             />
           </div>
         )}

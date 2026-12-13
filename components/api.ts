@@ -4,6 +4,8 @@ export type ApiErrorCode = ApiError["error"] | "network";
 
 const API_ERROR_CODES: ApiError["error"][] = [
   "unreadable",
+  "url_unreadable",
+  "file_too_large",
   "no_material",
   "not_found",
   "rate_limited",
