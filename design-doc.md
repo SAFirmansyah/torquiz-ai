@@ -100,8 +100,8 @@ function withSessionCookie(response: Response, sessionId: string, request: Reque
 1. If voice: learner records; `POST /api/transcribe` streams/returns transcript text into the answer box live; learner can edit.
 2. Learner submits (same button, same payload shape regardless of input method — `answerSource` is just metadata for analytics/debugging, not branching logic).
 3. `POST /api/answer { materialId, questionId, answerText }`: `await getOrCreateSession()` → find the question only in the specified material → look up its `sourceChunkIds` → prompt Gemini with **only** those chunks + the answer → parse structured response `{ score, right, missing, citation }`.
-4. Update that material's `Topic.attempts`, status, and attempt history → `await saveMaterial(session, material)` → return `Attempt` + updated topic status to UI → weak-topics view re-renders immediately.
-5. Failure path: structured output fails to parse twice → return `{ score, right, missing, citation: null }` → UI shows the score/feedback without a citation line rather than fabricating one. Still save the session (the attempt and tally update did happen) before responding.
+4. Only after the response contains a verified citation, update that material's `Topic.attempts`, status, and attempt history → `await saveMaterial(session, material)` → return `Attempt` + updated topic status to UI → weak-topics view re-renders immediately.
+5. Failure path: structured output or citation fails verification twice → return a clear retryable error without saving the answer or changing topic tallies. Never return or persist a newly marked attempt without a verified source quote.
 
 ### 3.4 Free-form question ("is X covered?")
 1. Learner types a question into a separate "ask anything about your material" input (distinct from answering a posed question).

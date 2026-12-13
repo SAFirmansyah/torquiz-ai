@@ -74,7 +74,7 @@ This is the part the whole product lives or dies on, so it's spelled out explici
 - **Document text extraction fails or produces garbage** (scanned image-only PDF, unsupported binary, broken encoding): tell the learner plainly that the file couldn't be read as text and ask for a text-based PDF, DOCX/DOC, TXT/MD file or pasted notes instead, rather than silently generating topics from nothing.
 - **Retrieval finds nothing relevant for a learner's free-form question**: return the "not covered in your material" message (section 5) — this is a designed behavior, not an error state.
 - **Topic extraction returns too few/degenerate topics** (very short material): show whatever was found rather than forcing a fixed topic count.
-- **Marking call returns a malformed/missing citation** (structured-output parsing failure): retry once with the same chunk context; if it still fails, show the score without inventing a quote rather than fabricating a citation.
+- **Marking call returns a malformed, missing, or unverifiable citation**: retry once with the source chunks; if it still fails, show a clear retryable error and do not save the answer or update topic tallies. Never show a score without a verified quote.
 
 ## 8. Out of scope for MVP (explicit stretch goals only, time permitting)
 

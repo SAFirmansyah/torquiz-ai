@@ -44,6 +44,8 @@ const en = {
     "We couldn't read this as text. Try a text-based PDF, DOCX/DOC, TXT/MD file, or paste your notes instead.",
   rateLimited: "Too many requests right now. Wait a minute, then try again.",
   genericError: "Something went wrong. Please try again.",
+  citationUnavailable:
+    "We couldn't verify a supporting quote from your material, so this answer wasn't saved. Please try again.",
   networkError: "Couldn't reach the server. Check your connection and try again.",
   noMaterial: "Add material first.",
   topicsTitle: "Topics",
@@ -148,6 +150,8 @@ const id: Copy = {
     "Kami tidak bisa membacanya sebagai teks. Coba PDF berbasis teks, file DOCX/DOC, TXT/MD, atau tempel catatanmu.",
   rateLimited: "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
   genericError: "Terjadi kesalahan. Coba lagi.",
+  citationUnavailable:
+    "Kami tidak dapat memverifikasi kutipan pendukung dari materi, jadi jawaban ini tidak disimpan. Silakan coba lagi.",
   networkError: "Tidak bisa menghubungi server. Periksa koneksimu dan coba lagi.",
   noMaterial: "Tambahkan materi dulu.",
   topicsTitle: "Topik",
@@ -249,6 +253,8 @@ const ms: Copy = {
     "Kami tidak dapat membaca teks ini. Cuba PDF berasaskan teks, fail DOCX/DOC, TXT/MD atau tampal nota anda.",
   rateLimited: "Terlalu banyak permintaan sekarang. Tunggu sebentar, kemudian cuba lagi.",
   genericError: "Sesuatu telah berlaku. Sila cuba lagi.",
+  citationUnavailable:
+    "Kami tidak dapat mengesahkan petikan sokongan daripada bahan anda, jadi jawapan ini tidak disimpan. Sila cuba lagi.",
   networkError: "Tidak dapat menghubungi pelayan. Periksa sambungan anda dan cuba lagi.",
   noMaterial: "Tambah bahan dahulu.",
   topicsTitle: "Topik",
@@ -350,6 +356,8 @@ const hi: Copy = {
     "इसे टेक्स्ट के रूप में पढ़ा नहीं जा सका। टेक्स्ट वाला PDF, DOCX/DOC, TXT/MD फ़ाइल या अपने नोट्स पेस्ट करके देखें।",
   rateLimited: "अभी बहुत ज़्यादा अनुरोध हैं। एक मिनट रुककर फिर कोशिश करें।",
   genericError: "कुछ गड़बड़ हुई। कृपया फिर कोशिश करें।",
+  citationUnavailable:
+    "हम आपकी सामग्री से सहायक उद्धरण सत्यापित नहीं कर सके, इसलिए यह उत्तर सहेजा नहीं गया। कृपया फिर कोशिश करें।",
   networkError: "सर्वर से संपर्क नहीं हो सका। अपना कनेक्शन जाँचकर फिर कोशिश करें।",
   noMaterial: "पहले सामग्री जोड़ें।",
   topicsTitle: "विषय",
@@ -449,6 +457,7 @@ const zhCN: Copy = {
     "无法将其读取为文本。请尝试文本型 PDF、DOCX/DOC、TXT/MD 文件，或直接粘贴笔记。",
   rateLimited: "当前请求过多。请稍等片刻后重试。",
   genericError: "发生错误，请重试。",
+  citationUnavailable: "无法验证材料中的支持性引文，因此此答案未保存。请重试。",
   networkError: "无法连接服务器。请检查网络连接后重试。",
   noMaterial: "请先添加资料。",
   topicsTitle: "主题",
@@ -548,6 +557,8 @@ const th: Copy = {
     "อ่านข้อความจากไฟล์นี้ไม่ได้ ลองใช้ PDF ที่มีข้อความ, DOCX/DOC, TXT/MD หรือวางบันทึกแทน",
   rateLimited: "ขณะนี้มีคำขอมากเกินไป รอสักครู่แล้วลองอีกครั้ง",
   genericError: "เกิดข้อผิดพลาด โปรดลองอีกครั้ง",
+  citationUnavailable:
+    "ยืนยันข้อความอ้างอิงจากเอกสารประกอบไม่ได้ จึงไม่ได้บันทึกคำตอบนี้ โปรดลองอีกครั้ง",
   networkError: "ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
   noMaterial: "เพิ่มเอกสารก่อน",
   topicsTitle: "หัวข้อ",
@@ -648,6 +659,8 @@ const vi: Copy = {
     "Không thể đọc nội dung này dưới dạng văn bản. Hãy thử PDF có văn bản, DOCX/DOC, TXT/MD hoặc dán ghi chú.",
   rateLimited: "Hiện có quá nhiều yêu cầu. Hãy đợi một chút rồi thử lại.",
   genericError: "Đã xảy ra lỗi. Vui lòng thử lại.",
+  citationUnavailable:
+    "Không thể xác minh trích dẫn hỗ trợ từ tài liệu của bạn nên câu trả lời này chưa được lưu. Vui lòng thử lại.",
   networkError: "Không thể kết nối máy chủ. Hãy kiểm tra mạng rồi thử lại.",
   noMaterial: "Trước tiên, hãy thêm tài liệu.",
   topicsTitle: "Chủ đề",
@@ -749,6 +762,8 @@ const tl: Copy = {
     "Hindi ito nabasa bilang teksto. Subukan ang text-based na PDF, DOCX/DOC, TXT/MD, o i-paste ang iyong mga tala.",
   rateLimited: "Napakaraming request ngayon. Maghintay sandali at subukan ulit.",
   genericError: "May nangyaring problema. Pakisubukan ulit.",
+  citationUnavailable:
+    "Hindi namin ma-verify ang sumusuportang sipi mula sa iyong materyal, kaya hindi na-save ang sagot na ito. Pakisubukan muli.",
   networkError: "Hindi maabot ang server. Suriin ang koneksyon at subukan ulit.",
   noMaterial: "Magdagdag muna ng materyal.",
   topicsTitle: "Mga paksa",
@@ -825,6 +840,8 @@ export function errorMessage(error: unknown, copy: Copy): string {
     switch (error.code) {
       case "rate_limited":
         return copy.rateLimited;
+      case "citation_unavailable":
+        return copy.citationUnavailable;
       case "unreadable":
         return copy.unreadable;
       case "url_unreadable":

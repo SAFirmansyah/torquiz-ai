@@ -139,7 +139,7 @@ export interface QuestionTranslationResponse {
 }
 
 export interface AnswerResponse {
-  attempt: Attempt;
+  attempt: Omit<Attempt, "citation"> & { citation: Citation };
   topic: Topic;
 }
 
@@ -162,6 +162,7 @@ export interface ApiError {
     | "no_material"
     | "not_found"
     | "rate_limited"
+    | "citation_unavailable"
     | "transcription_failed"
     | "bad_request"
     | "deprecated"

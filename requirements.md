@@ -32,7 +32,7 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 - FR3.2: Learner can instead record a spoken answer; audio is sent to Groq Whisper for transcription, and the transcribed text streams into the same text box live, editable before submission (same UX pattern as Claude's voice input) — see FR7 for full bonus-feature requirements.
 - FR3.3: On submission, server sends the answer + the question's source chunk(s) to the LLM, with an explicit instruction to mark only against those chunks (never general knowledge).
 - FR3.4: Marking response includes: a score, what was right, what was missing, and a direct quote or page/section reference from the source chunk(s).
-- FR3.5: If the LLM's structured marking output fails to parse or omits a citation, retry once with the same input; if it still fails, show the score without a fabricated citation (never invent one) — see FR-Fallback4.
+- FR3.5: If the LLM's structured marking output fails to parse or its citation is missing or unverifiable, retry once; if the retry still fails, return a clear error and do not save the answer or update topic tallies. Never show a score without a verified source quote.
 
 ### FR4 — Weak-topics tracking
 - FR4.1: Each topic maintains a running tally of attempt outcomes (correct / partial / wrong) for the current session.
@@ -166,7 +166,7 @@ Attempt {
 - FR-Fallback1: Upload a scanned/image-only PDF or unsupported binary → system shows "couldn't read this as text, try a text-based PDF, DOCX/DOC, TXT/MD file or paste your notes" and does not proceed.
 - FR-Fallback2: Ask a question with no supporting chunk above threshold → system returns the "not covered" message, never a hallucinated answer.
 - FR-Fallback3: Upload very short material → topic list shows fewer topics rather than forcing a minimum count.
-- FR-Fallback4: Marking call's structured output fails twice → system shows the score without a citation rather than inventing one.
+- FR-Fallback4: Marking call's structured output or citation fails verification twice → system shows a clear retryable error and does not save the answer or update topic tallies.
 - FR-Fallback5: Voice transcription fails/returns empty → text box shows a clear inline message, learner can still type.
 - FR-Fallback6: A batch generation call returns fewer than 5 valid questions (e.g. short material, partial parse failure) → serve whatever was returned rather than blocking or retrying indefinitely; only treat it as a hard failure if the batch comes back completely empty.
 - FR-Fallback7: An uploaded photo's OCR transcription is empty, mostly garbled, or fails → show "couldn't read this clearly, try a clearer photo or paste your notes" for that image and do not proceed to topic extraction on it; if other images in the same multi-image upload transcribed successfully, proceed using those rather than failing the whole upload (FR1.10).

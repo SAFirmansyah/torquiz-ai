@@ -83,7 +83,7 @@ These updates supersede the single-material session and delete-all assumptions i
 - [x] Language selector updates existing question text and session language; disables conflicting quiz mutations during translation and restores the previous language on failure (FR6.3)
 - [ ] Fallback: batch comes back with fewer than 5 valid questions → serve what was returned; only error if the batch is completely empty (FR-Fallback6)
 - [x] `/app/api/answer/route.ts` POST `{ materialId, questionId, answerText }` — fetch chunks and update history/tallies only within that material; save with `saveMaterial` (FR3)
-- [ ] Fallback: structured output fails to parse twice → return score without a fabricated citation; still save the session, since the attempt/tally update already happened (FR3.5, FR-Fallback4)
+- [x] Fallback: structured output or citation fails verification twice → return a clear retryable error without saving the answer or updating topic tallies (FR3.5, FR-Fallback4)
 - [ ] Weak-topics logic inside `/app/api/answer/route.ts` — update attempt tally, recompute `status` per FR4.2 (majority wrong/partial, OR last two attempts both wrong)
 - [ ] `mode: "weak-practice"` support in `/app/api/question/route.ts` — restrict to `status === "weak"` topics (FR4.4)
 - [ ] **Self-test**: using hand-constructed fake session data matching the frozen types (don't wait on Track A's real pipeline), confirm a single `/api/question` call returns up to 5 genuinely distinct, free-text-only questions covering different styles, and that marking respects the language parameter

@@ -9,6 +9,7 @@ const API_ERROR_CODES: ApiError["error"][] = [
   "no_material",
   "not_found",
   "rate_limited",
+  "citation_unavailable",
   "transcription_failed",
   "bad_request",
   "no_weak_topics",

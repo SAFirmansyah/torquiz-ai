@@ -129,8 +129,7 @@ export default function FeedbackPanel({
         ) : null}
       </div>
 
-      {/* FR3.5 / NFR4: no citation block at all when the server could not
-          verify one. Never invent a source. */}
+      {/* Older saved attempts may not have a verified citation. */}
       {attempt.citation ? (
         <figure className="mt-5 rounded-2xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
           <figcaption className="flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
