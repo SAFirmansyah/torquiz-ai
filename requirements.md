@@ -17,11 +17,12 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 - FR1.8: If extraction yields no usable text (e.g. scanned/image-only PDF, unsupported binary file), show an explicit error and do not proceed to topic extraction (see FR-Fallback1).
 
 ### FR2 — Question generation
-- FR2.1: For a given topic, server retrieves that topic's associated chunks and generates one question grounded only in those chunks.
-- FR2.2: Questions must be understanding-level, not recall-level — prompt explicitly requires one of: "why", "what would happen if", "explain in your own words", "spot the mistake".
+- FR2.1: For a given topic, server retrieves that topic's associated chunks and generates a **batch of up to 5 questions in a single call**, all grounded only in those chunks. The client serves them to the learner one at a time from this prefetched batch (instant "next question," no per-question round-trip) and requests a new batch only once the current one is exhausted or the learner switches topic/mode.
+- FR2.2: Questions must be understanding-level, not recall-level — each one uses one of: "why", "what would happen if", "explain in your own words", "spot the mistake". Across one batch, styles are explicitly assigned by the caller (round-robin across the 4 styles, e.g. questions 1–4 take one style each and question 5 repeats the first), not left for the model to choose — this is what guarantees variety within a single batch, superseding the old per-request rotation approach now that multiple questions come back at once.
 - FR2.3: Each generated question stores its source chunk ID(s) for later use in marking.
 - FR2.4: Question text and all learner-facing text for it are generated in the learner's selected language (FR6).
-- FR2.5: Consecutive questions on the same topic must not repeat the same style or closely rephrase a prior question — enforced by rotating through the four question styles and passing previously-asked questions (for that topic) into the generation prompt as an exclusion list.
+- FR2.5: All generated questions are **free-text only — no multiple-choice format**. This is deliberate: the brief's must-have feature #3 specifically requires marking of free-text answers (score, right, missing, citation), which is the actual grounded-reasoning engineering this app is judged on; multiple-choice would need none of that and would dilute the demo without adding rubric value. Do not introduce MC questions even as a subset of a batch.
+- FR2.6: If the learner exhausts a topic's current batch and requests another, the new batch's generation call is given the previous batch's question texts for that topic as an exclusion list, so a second batch doesn't repeat the first.
 
 ### FR3 — Answer input and marking
 - FR3.1: Learner can type a free-text answer in a text box.
@@ -62,6 +63,7 @@ Derived from `product-spec.md`. This doc breaks the spec down into concrete func
 - NFR2 — **Live demo reliability**: the deployed app must handle a judge uploading an arbitrary 10–20 page PDF or other supported document (FR1) without crashing, within a reasonable wait (define a target, e.g. under ~30–60s for ingestion+topic extraction, before the hackathon deadline based on real testing). This budget now includes one or more Redis round-trips per request (session read + save-back after mutation) — negligible individually, but worth including when timing ingestion specifically, since it chunks+embeds+saves in one request.
 - NFR3 — **Free-tier survivability**: confirmed from the actual AI Studio console (not public docs, which don't publish current numbers): Gemini generation models (`gemini-3.1-flash-lite` and `gemini-3.5-flash-lite`) are capped at **15 RPM / 250K TPM / 500 RPD** on the free tier — identical for both, so model choice is a quality/speed decision, not a quota one. Gemini embeddings have a larger budget (~100 RPM / 30K TPM / ~1K RPD). Design implications, not just a "check later" note:
   - Generation calls must be issued serially, never in parallel (e.g. never `Promise.all` across multiple topics' question-generation calls) — 15 RPM is low enough that concurrent calls will trigger 429s.
+  - Batching question generation (FR2.1 — 5 questions per call instead of 1) directly helps this budget: a full topic's worth of questions now costs 1 generation request instead of 5, which matters more than it sounds given the 500 RPD ceiling.
   - Embedding calls must be batched (multiple chunks per API call, not one call per chunk) — a single 20-page PDF can produce 80–120 chunks, which would burn most of the embedding RPM/RPD budget in one upload if embedded one-at-a-time.
   - 500 generation requests/day is enough for a demo and judge testing, but tight enough to actively monitor during development — repeated manual testing while building can burn through it faster than expected, so check the AI Studio usage dashboard periodically while developing, not just before submission.
   - If a limit is hit despite this, show a graceful "rate limited, try again shortly" message rather than a raw error.
@@ -128,7 +130,7 @@ Attempt {
 - `POST /api/material` — upload a document (PDF/DOCX/DOC/TXT/MD/…) or plain text → returns `{ topics: Topic[] }`, stores chunks/embeddings in session.
 - `POST /api/material/url` (stretch) — submit a web page URL → same response shape as above.
 - `DELETE /api/material` — clears all session material/topics/history (FR8).
-- `POST /api/question` — body `{ topicId, mode: "normal" | "weak-practice" }` → returns a generated `Question`.
+- `POST /api/question` — body `{ topicId, mode: "normal" | "weak-practice" }` → returns `{ questions: Question[] }`, a batch of up to 5 free-text questions (FR2.1), styles assigned round-robin, excluding any questions already asked for this topic (FR2.6).
 - `POST /api/answer` — body `{ questionId, answerText }` → runs marking → returns `Attempt` (score/right/missing/citation) and updated `Topic.status`.
 - `POST /api/ask` — body `{ questionText }` → free-form question → retrieval-gated answer or "not covered" response (FR5).
 - `POST /api/transcribe` — body: audio chunk/stream → returns partial/final transcript text (FR7), consumed client-side to populate the answer box live.
@@ -140,6 +142,7 @@ Attempt {
 - FR-Fallback3: Upload very short material → topic list shows fewer topics rather than forcing a minimum count.
 - FR-Fallback4: Marking call's structured output fails twice → system shows the score without a citation rather than inventing one.
 - FR-Fallback5: Voice transcription fails/returns empty → text box shows a clear inline message, learner can still type.
+- FR-Fallback6: A batch generation call returns fewer than 5 valid questions (e.g. short material, partial parse failure) → serve whatever was returned rather than blocking or retrying indefinitely; only treat it as a hard failure if the batch comes back completely empty.
 
 ## 6. Acceptance criteria (tie back to the 5 official judge tests)
 

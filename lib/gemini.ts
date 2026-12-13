@@ -90,6 +90,18 @@ export function isRateLimitError(error: unknown): boolean {
 export function extractJson(text: string): string {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = (fenced ? fenced[1] : text).trim();
+  const arrayStart = candidate.indexOf("[");
+  const objectStart = candidate.indexOf("{");
+  const arrayEnd = candidate.lastIndexOf("]");
+  if (
+    arrayStart !== -1 &&
+    arrayEnd > arrayStart &&
+    (objectStart === -1 ||
+      arrayStart < objectStart ||
+      objectStart === -1)
+  ) {
+    return candidate.slice(arrayStart, arrayEnd + 1);
+  }
   const firstBrace = candidate.indexOf("{");
   const lastBrace = candidate.lastIndexOf("}");
   if (firstBrace === -1 || lastBrace === -1) return candidate;

@@ -52,48 +52,73 @@ export default function TopicList({
   const copy = COPY[language];
 
   return (
-    <section className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+    <section aria-label={copy.topicsTitle}>
+      <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500 dark:text-zinc-400">
         {copy.topicsTitle}
       </h2>
       {topics.length === 0 ? (
-        <p className="mt-3 text-sm text-zinc-500 dark:text-zinc-400">
+        <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
           {copy.topicsEmpty}
         </p>
       ) : (
-        <ul className="mt-3 flex flex-col gap-2">
-          {topics.map((topic) => {
+        <div
+          role="tablist"
+          aria-orientation="horizontal"
+          aria-label={copy.topicsTitle}
+          className="mt-2 flex gap-1 overflow-x-auto border-b border-zinc-200 pb-px dark:border-zinc-800"
+        >
+          {topics.map((topic, index) => {
             const active = topic.id === activeTopicId;
             return (
-              <li key={topic.id}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(topic.id)}
-                  disabled={disabled}
-                  aria-current={active ? "true" : undefined}
-                  className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 ${
-                    active
-                      ? "border-indigo-300 bg-indigo-50 dark:border-indigo-800 dark:bg-indigo-950/40"
-                      : "border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800/60"
-                  }`}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                      {topic.name}
-                    </span>
-                    <span className="mt-0.5 block text-xs text-zinc-500 dark:text-zinc-400">
-                      {topic.attempts.correct +
-                        topic.attempts.partial +
-                        topic.attempts.wrong}{" "}
-                      {copy.attempts}
-                    </span>
-                  </span>
-                  <StatusBadge status={topic.status} language={language} />
-                </button>
-              </li>
+              <button
+                key={topic.id}
+                id={`topic-tab-${topic.id}`}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls={`topic-panel-${topic.id}`}
+                onClick={() => onSelect(topic.id)}
+                onKeyDown={(event) => {
+                  let nextIndex: number | null = null;
+                  if (event.key === "ArrowRight") {
+                    nextIndex = (index + 1) % topics.length;
+                  } else if (event.key === "ArrowLeft") {
+                    nextIndex = (index - 1 + topics.length) % topics.length;
+                  } else if (event.key === "Home") {
+                    nextIndex = 0;
+                  } else if (event.key === "End") {
+                    nextIndex = topics.length - 1;
+                  }
+                  if (nextIndex !== null) {
+                    event.preventDefault();
+                    const nextTopic = topics[nextIndex];
+                    document
+                      .getElementById(`topic-tab-${nextTopic.id}`)
+                      ?.focus();
+                    onSelect(nextTopic.id);
+                  }
+                }}
+                disabled={disabled}
+                className={`flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 sm:px-4 ${
+                  active
+                    ? "border-indigo-600 text-indigo-700 dark:border-indigo-400 dark:text-indigo-300"
+                    : "border-transparent text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-100"
+                }`}
+              >
+                <span className="max-w-52 truncate font-medium">
+                  {topic.name}
+                </span>
+                <StatusBadge status={topic.status} language={language} />
+                <span className="sr-only">
+                  {topic.attempts.correct +
+                    topic.attempts.partial +
+                    topic.attempts.wrong}{" "}
+                  {copy.attempts}
+                </span>
+              </button>
             );
           })}
-        </ul>
+        </div>
       )}
     </section>
   );

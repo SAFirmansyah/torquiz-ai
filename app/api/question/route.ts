@@ -1,4 +1,4 @@
-import { generate, isRateLimitError } from "@/lib/gemini";
+import { extractJson, generate, isRateLimitError } from "@/lib/gemini";
 import {
   questionGenerationPrompt,
   QUESTION_STYLES,
@@ -11,6 +11,7 @@ import {
   withSessionCookie,
 } from "@/lib/sessionStore";
 import type { ApiError, Chunk, Language, Question, Topic } from "@/types";
+import type { QuestionStyle } from "@/lib/prompts/tutor";
 
 function isLanguage(value: unknown): value is Language {
   return value === "en" || value === "id";
@@ -48,6 +49,7 @@ export async function POST(request: Request): Promise<Response> {
 
   if (isLanguage(body.language)) {
     session.language = body.language;
+    await saveSession(session);
   }
 
   const material = session.material;
@@ -109,23 +111,25 @@ export async function POST(request: Request): Promise<Response> {
     .filter((q) => q.topicId === topic!.id)
     .map((q) => q.text);
 
-  const style =
-    QUESTION_STYLES[priorQuestionsForTopic.length % QUESTION_STYLES.length];
+  const startStyleIndex = priorQuestionsForTopic.length % QUESTION_STYLES.length;
+  const styles: QuestionStyle[] = Array.from(
+    { length: 5 },
+    (_, index) => QUESTION_STYLES[(startStyleIndex + index) % QUESTION_STYLES.length],
+  );
 
-  let questionText: string;
+  let rawQuestions: string;
   try {
-    questionText = (
+    rawQuestions =
       await generate(
         questionGenerationPrompt({
           language: session.language,
           topicName: topic.name,
-          chunks: sourceChunks, 
-          style,
-          previousQuestions: priorQuestionsForTopic.slice(-5),
+          chunks: sourceChunks,
+          styles,
+          previousQuestions: priorQuestionsForTopic,
         }),
-        { temperature: 0.9 },
-      )
-    ).trim();
+        { temperature: 0.9, json: true },
+      );
   } catch (error) {
     if (isRateLimitError(error)) {
       return fail(
@@ -137,19 +141,47 @@ export async function POST(request: Request): Promise<Response> {
     return fail("internal", "Could not generate a question.", 500);
   }
 
-  if (questionText.length === 0) {
-    return fail("internal", "The model returned an empty question.", 500);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(extractJson(rawQuestions));
+  } catch {
+    parsed = null;
   }
 
-  const question: Question = {
-    id: `q-${crypto.randomUUID()}`,
-    topicId: topic.id,
-    text: questionText,
-    sourceChunkIds: topic.chunkIds,
-    language: session.language,
-  };
-  session.questions[question.id] = question;
+  const questions: Question[] = Array.isArray(parsed)
+    ? parsed
+        .filter(
+          (item): item is { style: QuestionStyle; text: string } =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            QUESTION_STYLES.includes(
+              (item as { style?: unknown }).style as QuestionStyle,
+            ) &&
+            typeof (item as { text?: unknown }).text === "string" &&
+            ((item as { text: string }).text.trim().length > 0),
+        )
+        .slice(0, 5)
+        .map((item) => ({
+          id: `q-${crypto.randomUUID()}`,
+          topicId: topic!.id,
+          text: item.text.trim(),
+          sourceChunkIds: topic!.chunkIds,
+          language: session.language,
+        }))
+    : [];
+
+  if (questions.length === 0) {
+    return fail("internal", "The model returned no valid questions.", 500);
+  }
+
+  for (const question of questions) {
+    session.questions[question.id] = question;
+  }
   await saveSession(session);
 
-  return respond({ question, topic });
+  return respond({
+    questions,
+    topic,
+    sourceText: sourceChunks.map((chunk) => chunk.text).join("\n\n"),
+  });
 }

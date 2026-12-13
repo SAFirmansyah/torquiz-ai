@@ -10,7 +10,7 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - Groq API key: created; client initializes correctly; not yet tested against real audio.
 - Upstash Redis: account created, database created, REST credentials confirmed working (`set`/`get` sanity test passed) — no card required.
 - Repo: Next.js scaffold done, flattened so the app root is the git repo root, pushed to GitHub.
-- A first pass of `/app/api/question/route.ts` and `/lib/prompts/tutor.ts` already exists from early exploratory work, including the FR2.5 style-rotation/exclusion-list fix for the repeated-question bug — whoever owns Track B should treat this as a working starting point to verify and build on, not a blank slate, but should confirm it matches the frozen Stage 0 contract below (especially the async session save-back pattern, which predates this update and needs to be retrofitted in).
+- A first pass of `/app/api/question/route.ts` and `/lib/prompts/tutor.ts` already exists from early exploratory work (single-question-per-call, with a style-rotation/exclusion-list fix for an earlier repeated-question bug) and has been confirmed working live — questions now vary correctly. **This still needs to be upgraded to the batched design below** (5 questions per call instead of 1) — the existing style/exclusion logic is the right foundation and mostly carries over, it just needs to produce an array in one call instead of one question per call.
 
 ## Coordination approach (read before assigning agents)
 
@@ -58,14 +58,16 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 **Depends on**: Track A's `Chunk`/`Topic` shape existing in the session (already frozen in Stage 0 types, so Track B can build against the *type*, not against Track A's actual running code, until integration).
 **Starting point**: an early version of `/lib/prompts/tutor.ts` and `/app/api/question/route.ts` already exists (see Status note above), including the question-style-rotation and exclusion-list fix. Verify it against the checklist below rather than rebuilding from scratch — in particular, confirm it's been updated to the async `getOrCreateSession`/`saveSession` pattern, since that work predates the Redis migration.
 
-- [ ] `/lib/prompts/tutor.ts` — question-generation prompt (style passed in by the caller, not chosen by the model — FR2.5) and marking prompt (score/right/missing/citation structured output, language-parameterized)
-- [ ] `/app/api/question/route.ts` POST `{ topicId, mode }` — `await getOrCreateSession()` → retrieve topic's chunk IDs → rotate through the 4 styles based on how many questions already exist for this topic → pass prior questions as an exclusion list → generate with a higher temperature (e.g. 0.9) than the marking call's default → store with `sourceChunkIds` → **`await saveSession(session)`** (FR2)
+- [ ] `/lib/prompts/tutor.ts` — **batched** question-generation prompt (requests up to 5 free-text questions in one call, each assigned a style round-robin by the caller — FR2.1/FR2.2/FR2.5 — structured JSON array output, not a single string) and marking prompt (score/right/missing/citation structured output, language-parameterized)
+- [ ] `/app/api/question/route.ts` POST `{ topicId, mode }` — `await getOrCreateSession()` → retrieve topic's chunk IDs → collect previously-asked questions for this topic across any earlier batches as an exclusion list (FR2.6) → assign styles round-robin for a batch of up to 5 → one generate() call with structured JSON output, higher temperature (e.g. 0.9) than the marking call's default → parse the array, store each as a `Question` with `sourceChunkIds` → **`await saveSession(session)`** → return `{ questions: Question[] }` (FR2)
+- [ ] Fallback: batch comes back with fewer than 5 valid questions → serve what was returned; only error if the batch is completely empty (FR-Fallback6)
 - [ ] `/app/api/answer/route.ts` POST `{ questionId, answerText }` — `await getOrCreateSession()` → fetch source chunks → marking call scoped only to those chunks (default/lower temperature) → parse structured `{ score, right, missing, citation }` → **`await saveSession(session)`** (FR3)
 - [ ] Fallback: structured output fails to parse twice → return score without a fabricated citation; still save the session, since the attempt/tally update already happened (FR3.5, FR-Fallback4)
 - [ ] Weak-topics logic inside `/app/api/answer/route.ts` — update attempt tally, recompute `status` per FR4.2 (majority wrong/partial, OR last two attempts both wrong)
 - [ ] `mode: "weak-practice"` support in `/app/api/question/route.ts` — restrict to `status === "weak"` topics (FR4.4)
-- [ ] **Self-test**: using hand-constructed fake session data matching the frozen types (don't wait on Track A's real pipeline), confirm question generation and marking both work end-to-end, respect the language parameter, and that clicking "next question" repeatedly on the same topic produces genuinely different questions (style rotates, no repeats) — this was a real bug earlier, re-verify it's actually fixed, not just that the code looks right
-- [ ] **Self-test (Redis-specific)**: confirm that asking for a second question on the same topic in a *new* request actually sees the first question in its exclusion list — if `previousQuestions` is always empty regardless of how many questions exist, the session save-back is missing somewhere
+- [ ] **Self-test**: using hand-constructed fake session data matching the frozen types (don't wait on Track A's real pipeline), confirm a single `/api/question` call returns up to 5 genuinely distinct, free-text-only questions covering different styles, and that marking respects the language parameter
+- [ ] **Self-test (batch exhaustion)**: request a second batch for the same topic after "using up" the first (simulate by calling again with the first batch's questions already in session history) and confirm the second batch doesn't repeat the first — this replaces the old per-single-question repeat test, same underlying risk
+- [ ] **Self-test (Redis-specific)**: confirm that a second request for the same topic in a *new* HTTP call actually sees the first batch's questions in its exclusion list — if the exclusion list is always empty regardless of prior batches, the session save-back is missing somewhere
 
 ## Track C — Frontend, Voice Bonus, Infra
 **Owns**: all of `/components`, `/app/page.tsx`, `/app/api/transcribe/route.ts`, Vercel deployment, README, demo video.
@@ -74,7 +76,7 @@ Restructured from the single-track version so 2–3 AI coding agents can work si
 - [ ] Build all UI components against the **Stage 0 API contract**, using hardcoded fixture JSON matching the agreed response shapes — don't wait for Track A/B's real endpoints to exist:
   - [ ] `UploadForm` (document upload across the supported formats in FR1.1 + paste text + language selector)
   - [ ] `TopicList` (topic badges with status)
-  - [ ] `QuestionCard` + `AnswerBox` (typed input first; voice input added once this component exists)
+  - [ ] `QuestionCard` + `AnswerBox` — serves one question at a time from the client-cached batch of up to 5 returned by `/api/question` (show a "Question N of 5" progress indicator), transparently fetching a new batch on exhaustion; typed input first, voice input added once this component exists
   - [ ] `FeedbackPanel` (score/right/missing/citation)
   - [ ] `WeakTopicsPanel` (reactive topic statuses + "practise weak topics" button)
   - [ ] `AskBox` (separate free-form input)

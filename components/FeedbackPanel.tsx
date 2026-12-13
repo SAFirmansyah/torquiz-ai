@@ -7,29 +7,44 @@ import { formatLocation } from "./format";
 interface FeedbackPanelProps {
   attempt: Attempt;
   language: Language;
+  sourceText: string;
+}
+
+const COMMON_WORDS = new Set(
+  "about after again all also am an and any are as at be because been before being but by can could did do does doing down during each for from further had has have having he her here hers herself him himself his how i if in into is it its itself just me more most my myself no nor not now of off on once only or other our ours ourselves out over own same she should so some such than that the their theirs them themselves then there these they this those through to too under until up very was we were what when where which while who whom why will with would you your yours yourself yourselves yang dan di dari dalam untuk pada dengan ini itu tidak oleh karena terhadap sebagai juga atau akan adalah".split(
+    " ",
+  ),
+);
+
+function normalizeWord(word: string): string {
+  return word.toLocaleLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+}
+
+function sourceWords(sourceText: string): Set<string> {
+  return new Set(
+    (sourceText.match(/[\p{L}\p{N}]+/gu) ?? [])
+      .map(normalizeWord)
+      .filter((word) => word.length > 2 && !COMMON_WORDS.has(word)),
+  );
 }
 
 function scoreTone(score: number): {
-  bar: string;
   text: string;
   ring: string;
 } {
   if (score >= 70) {
     return {
-      bar: "bg-emerald-500",
       text: "text-emerald-700 dark:text-emerald-300",
       ring: "ring-emerald-200 dark:ring-emerald-900",
     };
   }
   if (score >= 40) {
     return {
-      bar: "bg-amber-500",
       text: "text-amber-700 dark:text-amber-300",
       ring: "ring-amber-200 dark:ring-amber-900",
     };
   }
   return {
-    bar: "bg-rose-500",
     text: "text-rose-700 dark:text-rose-300",
     ring: "ring-rose-200 dark:ring-rose-900",
   };
@@ -38,21 +53,24 @@ function scoreTone(score: number): {
 export default function FeedbackPanel({
   attempt,
   language,
+  sourceText,
 }: FeedbackPanelProps) {
   const copy = COPY[language];
   const tone = scoreTone(attempt.score);
+  const relevantWords = sourceWords(sourceText);
+  const answerParts = attempt.answerText.split(/([\p{L}\p{N}]+)/gu);
   const citationLocation = attempt.citation
     ? formatLocation(attempt.citation.location, copy)
     : null;
 
   return (
     <section
-      aria-labelledby="feedback-heading"
+      aria-labelledby={`feedback-heading-${attempt.questionId}`}
       className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
-          id="feedback-heading"
+          id={`feedback-heading-${attempt.questionId}`}
           className="text-sm font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400"
         >
           {copy.feedbackTitle}
@@ -68,21 +86,27 @@ export default function FeedbackPanel({
         </div>
       </div>
 
-      <div
-        role="meter"
-        aria-label={copy.score}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={attempt.score}
-        className="mt-3 h-2 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"
-      >
-        <div
-          className={`h-full rounded-full transition-[width] duration-500 ${tone.bar}`}
-          style={{ width: `${Math.min(100, Math.max(0, attempt.score))}%` }}
-        />
+      <div className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+          {copy.answerLabel}
+        </h3>
+        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-zinc-800 dark:text-zinc-200">
+          {answerParts.map((part, index) =>
+            relevantWords.has(normalizeWord(part)) ? (
+              <mark
+                key={index}
+                className="rounded-sm bg-emerald-200 px-0.5 text-emerald-950 dark:bg-emerald-800 dark:text-emerald-50"
+              >
+                {part}
+              </mark>
+            ) : (
+              <span key={index}>{part}</span>
+            ),
+          )}
+        </p>
       </div>
 
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {attempt.whatWasRight ? (
           <div className="rounded-2xl bg-emerald-50/70 p-4 ring-1 ring-inset ring-emerald-100 dark:bg-emerald-950/30 dark:ring-emerald-900">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">

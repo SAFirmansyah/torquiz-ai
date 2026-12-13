@@ -90,8 +90,9 @@ export interface MaterialResponse {
 }
 
 export interface QuestionResponse {
-  question: Question;
+  questions: Question[];
   topic: Topic;
+  sourceText: string;
 }
 
 export interface AnswerResponse {

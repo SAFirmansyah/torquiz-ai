@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type {
   AnswerResponse,
   Attempt,
@@ -38,8 +38,14 @@ export default function Home() {
 
   const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
   const [mode, setMode] = useState<QuestionMode>("normal");
-  const [question, setQuestion] = useState<Question | null>(null);
-  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [questionsByTopic, setQuestionsByTopic] = useState<
+    Record<string, Question[]>
+  >({});
+  const [sourceTextByTopic, setSourceTextByTopic] = useState<
+    Record<string, string>
+  >({});
+  const [attempts, setAttempts] = useState<Record<string, Attempt>>({});
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const [questionLoading, setQuestionLoading] = useState(false);
   const [questionError, setQuestionError] = useState<string | null>(null);
 
@@ -54,8 +60,10 @@ export default function Home() {
     setTopics([]);
     setActiveTopicId(null);
     setMode("normal");
-    setQuestion(null);
-    setAttempt(null);
+    setQuestionsByTopic({});
+    setSourceTextByTopic({});
+    setAttempts({});
+    setAnswerDrafts({});
     setQuestionError(null);
     setConfirmingDelete(false);
     setDeleteError(null);
@@ -65,8 +73,10 @@ export default function Home() {
     setMaterial(result);
     setTopics(result.topics);
     setActiveTopicId(null);
-    setQuestion(null);
-    setAttempt(null);
+    setQuestionsByTopic({});
+    setSourceTextByTopic({});
+    setAttempts({});
+    setAnswerDrafts({});
     setQuestionError(null);
   }
 
@@ -78,8 +88,24 @@ export default function Home() {
 
     setMode(nextMode);
     setActiveTopicId(topicId);
-    setQuestion(null);
-    setAttempt(null);
+    setQuestionError(null);
+    if (
+      nextMode === "normal" &&
+      topicId &&
+      (questionsByTopic[topicId]?.length ?? 0) > 0
+    ) {
+      return;
+    }
+
+    await generateQuestionBatch(topicId, nextMode);
+  }
+
+  async function generateQuestionBatch(
+    topicId: string | null,
+    nextMode: QuestionMode,
+  ): Promise<void> {
+    if (questionLoading) return;
+    setMode(nextMode);
     setQuestionError(null);
     setQuestionLoading(true);
 
@@ -89,7 +115,17 @@ export default function Home() {
         mode: nextMode,
         language,
       });
-      setQuestion(response.question);
+      setQuestionsByTopic((previous) => ({
+        ...previous,
+        [response.topic.id]: [
+          ...(previous[response.topic.id] ?? []),
+          ...response.questions,
+        ],
+      }));
+      setSourceTextByTopic((previous) => ({
+        ...previous,
+        [response.topic.id]: response.sourceText,
+      }));
       setActiveTopicId(response.topic.id);
       setTopics((previous) => upsertTopic(previous, response.topic));
     } catch (error) {
@@ -100,8 +136,25 @@ export default function Home() {
   }
 
   function handleAnswered(response: AnswerResponse): void {
-    setAttempt(response.attempt);
+    setAttempts((previous) => ({
+      ...previous,
+      [response.attempt.questionId]: response.attempt,
+    }));
     setTopics((previous) => upsertTopic(previous, response.topic));
+  }
+
+  const handleDraftChange = useCallback(
+    (questionId: string, answer: string) => {
+      setAnswerDrafts((previous) => ({ ...previous, [questionId]: answer }));
+    },
+    [],
+  );
+
+  function handleNextBatch(): void {
+    void generateQuestionBatch(
+      mode === "weak-practice" ? null : activeTopicId,
+      mode,
+    );
   }
 
   async function handleDelete(): Promise<void> {
@@ -117,8 +170,6 @@ export default function Home() {
     }
   }
 
-  const activeTopic = topics.find((topic) => topic.id === activeTopicId);
-
   return (
     <div className="flex flex-1 flex-col bg-zinc-50 dark:bg-zinc-950">
       <header className="border-b border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/80">
@@ -132,7 +183,7 @@ export default function Home() {
             </span>
             <div>
               <p className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-                Torquiz
+                Torquiz AI
               </p>
               <p className="hidden text-xs text-zinc-500 sm:block dark:text-zinc-400">
                 {copy.tagline}
@@ -230,27 +281,16 @@ export default function Home() {
                 />
               </div>
 
-              {questionLoading ? (
-                <div
-                  role="status"
-                  className="flex items-center gap-3 rounded-3xl border border-zinc-200 bg-white p-6 text-sm text-zinc-500 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
-                >
-                  <span
-                    aria-hidden
-                    className="size-4 animate-spin rounded-full border-2 border-zinc-300 border-t-indigo-600 dark:border-zinc-700 dark:border-t-indigo-400"
-                  />
-                  {copy.generatingQuestion}
-                </div>
-              ) : questionError ? (
+              {questionError ? (
                 <div
                   role="alert"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
                 >
                   <span>{questionError}</span>
                   <button
                     type="button"
                     onClick={() =>
-                      void startQuestion(
+                      void generateQuestionBatch(
                         mode === "weak-practice" ? null : activeTopicId,
                         mode,
                       )
@@ -260,46 +300,98 @@ export default function Home() {
                     {copy.retry}
                   </button>
                 </div>
-              ) : question ? (
-                <>
-                  <QuestionCard
-                    question={question}
-                    topic={activeTopic}
-                    mode={mode}
-                    language={language}
+              ) : null}
+
+              {questionLoading && activeTopicId === null ? (
+                <div
+                  role="status"
+                  className="flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-5 text-sm text-zinc-500 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                >
+                  <span
+                    aria-hidden
+                    className="size-4 animate-spin rounded-full border-2 border-zinc-300 border-t-indigo-600 dark:border-zinc-700 dark:border-t-indigo-400"
                   />
-                  {attempt ? (
-                    <>
-                      <FeedbackPanel attempt={attempt} language={language} />
+                  {copy.generatingQuestion}
+                </div>
+              ) : null}
+
+              {topics.map((topic) => {
+                const topicQuestions = questionsByTopic[topic.id] ?? [];
+                const topicAllAnswered =
+                  topicQuestions.length > 0 &&
+                  topicQuestions.every((question) => attempts[question.id]);
+                return (
+                  <div
+                    key={topic.id}
+                    id={`topic-panel-${topic.id}`}
+                    role="tabpanel"
+                    aria-labelledby={`topic-tab-${topic.id}`}
+                    hidden={topic.id !== activeTopicId}
+                    className={`flex-col gap-5 ${topic.id === activeTopicId ? "flex" : "hidden"}`}
+                  >
+                    {topicQuestions.map((question, index) => (
+                      <div key={question.id} className="flex flex-col gap-3">
+                        <QuestionCard
+                          question={question}
+                          language={language}
+                          questionNumber={index + 1}
+                        />
+                        {attempts[question.id] ? (
+                          <FeedbackPanel
+                            attempt={attempts[question.id]}
+                            language={language}
+                            sourceText={sourceTextByTopic[topic.id] ?? ""}
+                          />
+                        ) : (
+                          <AnswerBox
+                            question={question}
+                            language={language}
+                            initialAnswer={answerDrafts[question.id] ?? ""}
+                            onDraftChange={handleDraftChange}
+                            onAnswered={handleAnswered}
+                          />
+                        )}
+                      </div>
+                    ))}
+                    {topic.id === activeTopicId && topicAllAnswered ? (
                       <div className="flex justify-end">
                         <button
                           type="button"
-                          onClick={() =>
-                            void startQuestion(
-                              mode === "weak-practice" ? null : activeTopicId,
-                              mode,
-                            )
-                          }
-                          className="rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+                          onClick={handleNextBatch}
+                          disabled={questionLoading}
+                          className="rounded-full bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           {copy.nextQuestion}
                         </button>
                       </div>
-                    </>
-                  ) : (
-                    <AnswerBox
-                      key={question.id}
-                      question={question}
-                      language={language}
-                      onAnswered={handleAnswered}
-                    />
-                  )}
-                </>
-              ) : (
+                    ) : null}
+                    {topic.id === activeTopicId && questionLoading ? (
+                      <p
+                        role="status"
+                        className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400"
+                      >
+                        <span
+                          aria-hidden
+                          className="size-3 animate-spin rounded-full border-2 border-zinc-300 border-t-indigo-600 dark:border-zinc-700 dark:border-t-indigo-400"
+                        />
+                        {copy.generatingQuestion}
+                      </p>
+                    ) : null}
+                    {topic.id === activeTopicId &&
+                    topicQuestions.length === 0 &&
+                    !questionLoading ? (
+                      <p className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-5 text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900/40 dark:text-zinc-400">
+                        {copy.pickTopic}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {topics.length > 0 && activeTopicId === null ? (
                 <div className="rounded-3xl border border-dashed border-zinc-300 bg-white/60 p-6 text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900/40 dark:text-zinc-400">
                   {copy.pickTopic}
                 </div>
-              )}
+              ) : null}
 
               <AskBox language={language} />
             </div>

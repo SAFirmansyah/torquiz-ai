@@ -4,6 +4,7 @@ import { SIMILARITY_THRESHOLD, topKChunks } from "@/lib/retrieval";
 import {
   getOrCreateSession,
   getSessionId,
+  saveSession,
   withSessionCookie,
 } from "@/lib/sessionStore";
 import type { ApiError, AskResponse, Chunk, Citation, Language } from "@/types";
@@ -103,9 +104,11 @@ export async function POST(request: Request): Promise<Response> {
     return fail("bad_request", "Request body must be valid JSON.", 400);
   }
 
-  // Read-only route: use the requested language for this answer without
-  // mutating (and re-saving) the session.
   const language = isLanguage(body.language) ? body.language : session.language;
+  if (isLanguage(body.language) && session.language !== body.language) {
+    session.language = body.language;
+    await saveSession(session);
+  }
 
   const questionText =
     typeof body.questionText === "string" ? body.questionText.trim() : "";

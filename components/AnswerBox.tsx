@@ -13,6 +13,8 @@ import { COPY, errorMessage } from "./copy";
 interface AnswerBoxProps {
   question: Question;
   language: Language;
+  initialAnswer: string;
+  onDraftChange: (questionId: string, answer: string) => void;
   onAnswered: (response: AnswerResponse) => void;
 }
 
@@ -25,11 +27,13 @@ const MIN_AUDIO_BYTES = 1024;
 export default function AnswerBox({
   question,
   language,
+  initialAnswer,
+  onDraftChange,
   onAnswered,
 }: AnswerBoxProps) {
   const copy = COPY[language];
 
-  const [answerText, setAnswerText] = useState("");
+  const [answerText, setAnswerText] = useState(initialAnswer);
   const [usedVoice, setUsedVoice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -46,6 +50,7 @@ export default function AnswerBox({
   const sequenceRef = useRef(0);
   const inFlightRef = useRef(false);
   const lastTranscriptRef = useRef("");
+  const answerTextRef = useRef(initialAnswer);
   const languageRef = useRef(language);
 
   useEffect(() => {
@@ -89,15 +94,18 @@ export default function AnswerBox({
           return;
         }
 
-        setAnswerText((previous) => {
-          // Replace the previous transcript, but never clobber edits the
-          // learner typed since it arrived (FR7.3: fully editable).
-          const untouched =
-            previous.trim().length === 0 ||
-            previous.trim() === lastTranscriptRef.current.trim();
-          lastTranscriptRef.current = transcript;
-          return untouched ? transcript : previous;
-        });
+        // Replace the previous transcript, but never clobber edits the learner
+        // typed since it arrived (FR7.3: fully editable).
+        const previous = answerTextRef.current;
+        const untouched =
+          previous.trim().length === 0 ||
+          previous.trim() === lastTranscriptRef.current.trim();
+        lastTranscriptRef.current = transcript;
+        if (untouched) {
+          answerTextRef.current = transcript;
+          setAnswerText(transcript);
+          onDraftChange(question.id, transcript);
+        }
         setUsedVoice(true);
       } catch {
         if (sequence === sequenceRef.current) {
@@ -110,7 +118,7 @@ export default function AnswerBox({
         }
       }
     },
-    [copy.transcriptionFailed],
+    [copy.transcriptionFailed, onDraftChange, question.id],
   );
 
   // Clean up the microphone and timers if the component unmounts mid-recording.
@@ -197,13 +205,13 @@ export default function AnswerBox({
 
   return (
     <section
-      aria-labelledby="answer-heading"
+      aria-labelledby={`answer-heading-${question.id}`}
       className="rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6 dark:border-zinc-800 dark:bg-zinc-900"
     >
       <div className="flex items-center justify-between gap-3">
         <label
-          id="answer-heading"
-          htmlFor="answer-text"
+          id={`answer-heading-${question.id}`}
+          htmlFor={`answer-text-${question.id}`}
           className="text-sm font-semibold text-zinc-800 dark:text-zinc-200"
         >
           {copy.answerLabel}
@@ -247,17 +255,22 @@ export default function AnswerBox({
 
       <form onSubmit={handleSubmit} className="mt-3 flex flex-col gap-3">
         <textarea
-          id="answer-text"
+          id={`answer-text-${question.id}`}
           value={answerText}
-          onChange={(event) => setAnswerText(event.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            answerTextRef.current = value;
+            setAnswerText(value);
+            onDraftChange(question.id, value);
+          }}
           placeholder={copy.answerPlaceholder}
-          rows={6}
+          rows={4}
           disabled={submitting}
-          aria-describedby="answer-hints"
+          aria-describedby={`answer-hints-${question.id}`}
           className="w-full resize-y rounded-2xl border border-zinc-300 bg-white px-4 py-3 text-sm leading-6 text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
         />
 
-        <div id="answer-hints" className="flex flex-col gap-1.5">
+        <div id={`answer-hints-${question.id}`} className="flex flex-col gap-1.5">
           {isRecording ? (
             <p className="flex items-center gap-2 text-xs font-medium text-rose-600 dark:text-rose-400">
               <span aria-hidden className="size-2 animate-pulse rounded-full bg-rose-500" />
